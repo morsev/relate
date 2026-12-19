@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -406,8 +405,12 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 }
 
 func ensureDemoSQLite() (string, error) {
-	tmp := filepath.Join(os.TempDir(), "relate-demo-saas.db")
-	_ = os.Remove(tmp)
+	f, err := os.CreateTemp("", "relate-demo-*.db")
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	_ = f.Close()
 	conn, err := sql.Open("sqlite", tmp)
 	if err != nil {
 		return "", err
