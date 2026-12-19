@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	nundb "github.com/relate-dev/nundb-go"
+	nundb "github.com/morsev/nundb-go"
 
 	"relate/internal/schema"
 )
