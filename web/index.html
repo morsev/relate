@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Relate</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <button class="brand-mark" id="brand-mark" type="button" title="Command Palette (Ctrl+Shift+P)">
+    <img src="icon.svg" alt="" width="18" height="18" />
+    <span>relate</span>
+    <span class="brand-sep">/</span>
+    <span class="brand-db" id="active-db-name">no database</span>
+  </button>
+
+  <div class="top-actions">
+    <button id="btn-connect" class="pill-btn is-amber" type="button">Connect</button>
+    <button id="btn-virtual" class="pill-btn" type="button" title="Toggle inferred *_id virtual relations">Virtual FKs</button>
+    <button id="btn-health" class="pill-btn" type="button" title="Catalog Health X-Ray">Health</button>
+    <button id="btn-fit" class="pill-btn" type="button" title="Fit view (0)">Fit</button>
+    <span class="divider"></span>
+    <button id="zoom-pill" class="pill-btn" type="button" title="Reset zoom (0)">100%</button>
+  </div>
+
+  <div id="join-banner" class="join-banner" hidden>
+    <span id="join-banner-text"></span>
+    <button id="btn-copy-join" class="pill-btn is-active" type="button">Copy SQL</button>
+    <button id="btn-clear-join" class="pill-btn" type="button">×</button>
+  </div>
+
+  <div id="empty-hero" class="empty-hero">
+    <img src="icon.svg" alt="Relate" width="44" height="44" />
+    <h1>Relate</h1>
+    <p>Read-only SQL visualizer for PostgreSQL, MySQL, SQLite, SQL Server &amp; Oracle. Drop a <code>.sql</code> file anywhere or connect live.</p>
+    <div class="empty-actions">
+      <button id="btn-hero-demo" class="pill-btn is-amber" type="button">Explore Demo DB</button>
+      <button id="btn-hero-connect" class="pill-btn is-active" type="button">Connect Database</button>
+    </div>
+  </div>
+
+  <div class="status-bar" id="status-bar">
+    <span id="st-counts">0 tables · 0 relations</span>
+    <span class="status-pill" id="st-lod">full</span>
+    <span class="status-pill amber" id="st-focus" hidden></span>
+  </div>
+
+  <!-- 100% Visual Data & Lineage Drawer -->
+  <aside id="data-drawer" class="data-drawer" hidden>
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title" id="drawer-title">table</div>
+        <div class="drawer-sub" id="drawer-sub">read-only preview</div>
+      </div>
+      <div style="display:flex;gap:4px">
+        <button id="btn-focus-hops" class="pill-btn" type="button" title="Focus 1-hop neighborhood">Focus 1-Hop</button>
+        <button id="btn-drawer-close" class="pill-btn" type="button">×</button>
+      </div>
+    </div>
+    <div class="drawer-tabs">
+      <button class="pill-btn is-active" data-dtab="rows" type="button">Rows</button>
+      <button class="pill-btn" data-dtab="lineage" type="button">Record Lineage</button>
+      <button class="pill-btn" data-dtab="health" type="button">Health</button>
+    </div>
+    <div class="drawer-toolbar" id="drawer-toolbar">
+      <select id="filter-col" class="input" style="width:110px"></select>
+      <input id="filter-val" class="input" style="flex:1" placeholder="Filter exact value…" />
+      <button id="btn-pii" class="pill-btn is-active" type="button" title="Toggle PII masking">PII Mask</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+    <div class="drawer-foot" id="drawer-foot">
+      <span id="drawer-meta">0 rows</span>
+      <div style="display:flex;gap:6px">
+        <button id="btn-prev-page" class="pill-btn" type="button">Prev</button>
+        <button id="btn-next-page" class="pill-btn" type="button">Next</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Command Palette -->
+  <div id="palette-backdrop" class="backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="palette-head">
+        <input id="palette-input" class="palette-input" type="text" placeholder="Jump to table/column or type > for commands…" autocomplete="off" spellcheck="false" />
+        <span class="palette-hint">ESC</span>
+      </div>
+      <div id="palette-list" class="palette-list"></div>
+    </div>
+  </div>
+
+  <!-- Connect Modal -->
+  <div id="connect-backdrop" class="backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="drawer-head">
+        <span class="drawer-title">Connect Read-Only Database</span>
+        <button id="btn-connect-close" class="pill-btn" type="button">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field">
+            <label>Engine</label>
+            <select id="conn-engine" class="input">
+              <option value="postgres">PostgreSQL</option>
+              <option value="mysql">MySQL / MariaDB</option>
+              <option value="sqlite">SQLite</option>
+              <option value="mssql">SQL Server</option>
+              <option value="oracle">Oracle</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Save Profile As (optional, DPAPI)</label>
+            <input id="conn-name" class="input" placeholder="e.g. prod-readonly" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Connection String (DSN)</label>
+          <input id="conn-dsn" class="input" placeholder="postgres://reader:pass@host:5432/dbname" />
+        </div>
+        <details style="color:var(--muted)">
+          <summary style="cursor:pointer;font-size:11px">SSH Bastion Tunnel (optional)</summary>
+          <div class="form-grid" style="margin-top:8px">
+            <input id="ssh-host" class="input" placeholder="Bastion host" />
+            <input id="ssh-user" class="input" placeholder="SSH user" />
+            <input id="ssh-key" class="input" placeholder="Private key path" />
+            <input id="ssh-remote" class="input" placeholder="Remote DB host:port" />
+          </div>
+        </details>
+        <div id="conn-error" style="color:var(--coral);font-size:11px" hidden></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+          <button id="btn-modal-demo" class="pill-btn" type="button">Load Demo SQLite</button>
+          <button id="btn-modal-go" class="pill-btn is-amber" type="button">Connect Read-Only</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="wasm_exec.js"></script>
+  <script src="data-drawer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
