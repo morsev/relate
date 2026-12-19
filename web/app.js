@@ -8,6 +8,7 @@
   const canvas = document.getElementById("canvas");
   const ctx = canvas.getContext("2d", { alpha: false });
   const brandMark = document.getElementById("brand-mark");
+  const brandEngineMono = document.getElementById("brand-engine-mono");
   const activeDbEl = document.getElementById("active-db-name");
   const btnConnect = document.getElementById("btn-connect");
   const btnDisconnect = document.getElementById("btn-disconnect");
@@ -24,6 +25,8 @@
   const savedList = document.getElementById("saved-connections-list");
   const connEngineEl = document.getElementById("conn-engine");
   const connDsnEl = document.getElementById("conn-dsn");
+  const connProtoHint = document.getElementById("conn-proto-hint");
+  const modalEngines = document.getElementById("modal-engines");
   const stCounts = document.getElementById("st-counts");
   const stLod = document.getElementById("st-lod");
   const stFocus = document.getElementById("st-focus");
@@ -222,23 +225,51 @@
     ctx.fillStyle = "#0A0A0A";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+    // Subtle Studio dual-corner ambient glow (matches Home Launchpad 1:1)
+    const gAmber = ctx.createRadialGradient(
+      canvas.width * 0.2, canvas.height * 0.24, 0,
+      canvas.width * 0.2, canvas.height * 0.24, canvas.width * 0.45
+    );
+    gAmber.addColorStop(0, "rgba(212, 154, 106, 0.045)");
+    gAmber.addColorStop(1, "rgba(10, 10, 10, 0)");
+    ctx.fillStyle = gAmber;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const gSlate = ctx.createRadialGradient(
+      canvas.width * 0.82, canvas.height * 0.78, 0,
+      canvas.width * 0.82, canvas.height * 0.78, canvas.width * 0.42
+    );
+    gSlate.addColorStop(0, "rgba(107, 154, 196, 0.045)");
+    gSlate.addColorStop(1, "rgba(10, 10, 10, 0)");
+    ctx.fillStyle = gSlate;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
     drawDotGrid(cam);
     ctx.setTransform(dpr * cam.zoom, 0, 0, dpr * cam.zoom, dpr * cam.x, dpr * cam.y);
 
-    // 1. Schema Clusters
+    // 1. Schema Clusters (refined studio frame + floating header pill)
     for (const cl of state.clusters || []) {
       ctx.save();
-      ctx.fillStyle = "rgba(255, 255, 255, 0.015)";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.012)";
       ctx.strokeStyle = "rgba(255, 255, 255, 0.055)";
       ctx.lineWidth = 1 / cam.zoom;
       ctx.beginPath();
-      ctx.roundRect(cl.x, cl.y, cl.w, cl.h, 14);
+      ctx.roundRect(cl.x, cl.y, cl.w, cl.h, 16);
       ctx.fill();
       ctx.stroke();
 
-      ctx.font = `500 ${Math.max(12, 13 / Math.max(0.3, cam.zoom))}px ${MONO}`;
-      ctx.fillStyle = "#666666";
-      ctx.fillText(`${cl.name} (${cl.count})`, cl.x + 16, cl.y + 24);
+      const labelText = `${cl.name} · ${cl.count}`;
+      ctx.font = `500 10.5px ${MONO}`;
+      const lw = ctx.measureText(labelText).width + 16;
+      ctx.fillStyle = "rgba(18, 18, 18, 0.9)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.beginPath();
+      ctx.roundRect(cl.x + 14, cl.y + 10, lw, 22, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#7E7E7E";
+      ctx.fillText(labelText, cl.x + 22, cl.y + 24);
       ctx.restore();
     }
 
@@ -314,30 +345,50 @@
       }
       ctx.globalAlpha = alpha * popAlpha;
 
-      let borderCol = "rgba(255, 255, 255, 0.10)";
+      let borderCol = "rgba(255, 255, 255, 0.095)";
       if (tc.diffStatus === "added") borderCol = "#6B9AC4";
       else if (tc.diffStatus === "modified") borderCol = "#D49A6A";
       else if (tc.diffStatus === "removed") borderCol = "#E06C75";
-      else if (isSel || tc.inJoinPath) borderCol = "#D49A6A";
-      else if (isHov) borderCol = "rgba(212, 154, 106, 0.58)";
+      else if (isSel || tc.inJoinPath) borderCol = "rgba(212, 154, 106, 0.82)";
+      else if (isHov) borderCol = "rgba(212, 154, 106, 0.52)";
 
-      ctx.fillStyle = "#121212";
+      // Elevated studio card shadow + subtle amber halo on selection
+      ctx.save();
+      ctx.shadowColor = isSel ? "rgba(212, 154, 106, 0.16)" : "rgba(0, 0, 0, 0.52)";
+      ctx.shadowBlur = (isSel ? 24 : 14 + lift * 6) * Math.min(1.2, cam.zoom);
+      ctx.shadowOffsetY = (isSel ? 8 : 5 + lift * 3) * Math.min(1.2, cam.zoom);
+      ctx.fillStyle = isSel ? "#151311" : "#121212";
       ctx.strokeStyle = borderCol;
-      ctx.lineWidth = (isSel || tc.inJoinPath ? 1.9 : 1.15 + lift * 0.45) / Math.max(0.55, cam.zoom);
+      ctx.lineWidth = (isSel || tc.inJoinPath ? 1.65 : 1.05 + lift * 0.4) / Math.max(0.55, cam.zoom);
       ctx.beginPath();
-      ctx.roundRect(r.x, r.y, r.w, r.h, 10);
+      ctx.roundRect(r.x, r.y, r.w, r.h, 12);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
-      // Header band
-      ctx.fillStyle = isSel ? "rgba(212, 154, 106, 0.06)" : "rgba(255, 255, 255, 0.03)";
+      // Header band with subtle amber wash when selected
+      ctx.fillStyle = isSel ? "rgba(212, 154, 106, 0.085)" : "rgba(255, 255, 255, 0.028)";
       ctx.beginPath();
-      ctx.roundRect(r.x, r.y, r.w, 38, [10, 10, 0, 0]);
+      ctx.roundRect(r.x, r.y, r.w, 38, [12, 12, 0, 0]);
       ctx.fill();
 
+      // Inner top specular sheen + header separator hairline
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.065)";
+      ctx.lineWidth = 1 / Math.max(0.6, cam.zoom);
+      ctx.beginPath();
+      ctx.moveTo(r.x + 12, r.y + 0.8);
+      ctx.lineTo(r.x + r.w - 12, r.y + 0.8);
+      ctx.stroke();
+
+      ctx.strokeStyle = isSel ? "rgba(212, 154, 106, 0.18)" : "rgba(255, 255, 255, 0.05)";
+      ctx.beginPath();
+      ctx.moveTo(r.x + 1, r.y + 38);
+      ctx.lineTo(r.x + r.w - 1, r.y + 38);
+      ctx.stroke();
+
       // Table name
-      ctx.font = `500 13px ${MONO}`;
-      ctx.fillStyle = isSel ? "#D49A6A" : "#E2E2E2";
+      ctx.font = `500 12.5px ${MONO}`;
+      ctx.fillStyle = isSel ? "#E8B98E" : "#EAEAEA";
       ctx.fillText(t.name, r.x + 12, r.y + 23, r.w - 64);
 
       if (t.rowEstimate > 0) {
@@ -366,18 +417,23 @@
           else if (c.isFk) { badge = "FK"; nameCol = "#6B9AC4"; }
 
           if (badge) {
-            ctx.font = `500 9px ${MONO}`;
+            // Micro-pill badge matching Home engine monograms
+            ctx.fillStyle = c.isPk ? "rgba(212, 154, 106, 0.14)" : "rgba(107, 154, 196, 0.14)";
+            ctx.beginPath();
+            ctx.roundRect(r.x + 10, cy - 9.5, 20, 13, 4);
+            ctx.fill();
+            ctx.font = `500 8.5px ${MONO}`;
             ctx.fillStyle = nameCol;
-            ctx.fillText(badge, r.x + 12, cy);
+            ctx.fillText(badge, r.x + 14.5, cy);
           }
           ctx.font = `400 11px ${MONO}`;
           ctx.fillStyle = nameCol;
-          ctx.fillText(c.name, r.x + 34, cy, r.w - 116);
+          ctx.fillText(c.name, r.x + 36, cy, r.w - 118);
 
           ctx.font = `400 10px ${MONO}`;
-          ctx.fillStyle = "#707070";
+          ctx.fillStyle = "#686868";
           ctx.textAlign = "right";
-          ctx.fillText(c.type + (c.nullable ? "?" : ""), r.x + r.w - 10, cy, 84);
+          ctx.fillText(c.type + (c.nullable ? "?" : ""), r.x + r.w - 11, cy, 84);
           ctx.textAlign = "left";
           cy += 23;
         }
@@ -398,12 +454,19 @@
     return `~${n}`;
   }
 
+  const ENGINE_MONOS = { postgres: "PG", mysql: "MY", sqlite: "SQ", mssql: "MS", oracle: "OR", nundb: "NU", ddl: "DDL" };
+
   function syncChrome(state) {
     const hasDB = state.totalTables > 0;
     document.body.classList.toggle("is-home", !hasDB);
     emptyHero.classList.toggle("is-visible", !hasDB);
     btnDisconnect.hidden = !hasDB;
-    activeDbEl.textContent = state.databaseName ? `${state.engineName}:${state.databaseName}` : "no database";
+    const engKey = (state.engineName || "").toLowerCase();
+    if (brandEngineMono) {
+      brandEngineMono.textContent = ENGINE_MONOS[engKey] || (engKey ? engKey.slice(0, 2).toUpperCase() : "DB");
+      brandEngineMono.classList.toggle("is-slate", engKey === "nundb" || engKey === "ddl");
+    }
+    activeDbEl.textContent = state.databaseName || "no database";
     stCounts.textContent = `${state.totalTables} tables · ${state.totalRelations} relations`;
     stLod.textContent = `LOD: ${state.lod}`;
     zoomPill.textContent = `${Math.round((state.camera.zoom || 1) * 100)}%`;
@@ -472,9 +535,27 @@
     nundb: "nundb://admin:pass@127.0.0.1:3014/mydb?token=dbtoken",
   };
 
+  const PROTO_HINTS = {
+    postgres: "PostgreSQL · TCP :5432 · Strict READ ONLY",
+    mysql: "MySQL / MariaDB · TCP :3306 · Strict READ ONLY",
+    sqlite: "SQLite · Local file (?mode=ro)",
+    mssql: "SQL Server · TCP :1433 · ApplicationIntent=ReadOnly",
+    oracle: "Oracle · TCP :1521 · Read-Only Session",
+    nundb: "NunDB · TCP :3014 or HTTP :3013 · Real-Time KV (Read-Only)",
+  };
+
   function syncDsnPlaceholder() {
     if (!connEngineEl || !connDsnEl) return;
-    connDsnEl.placeholder = DSN_PLACEHOLDERS[connEngineEl.value] || DSN_PLACEHOLDERS.postgres;
+    const eng = connEngineEl.value;
+    connDsnEl.placeholder = DSN_PLACEHOLDERS[eng] || DSN_PLACEHOLDERS.postgres;
+    if (connProtoHint) {
+      connProtoHint.textContent = PROTO_HINTS[eng] || PROTO_HINTS.postgres;
+    }
+    if (modalEngines) {
+      for (const btn of modalEngines.querySelectorAll(".modal-engine-pill")) {
+        btn.classList.toggle("is-selected", btn.dataset.mengine === eng);
+      }
+    }
   }
 
   function openConnectModal(presetEngine) {
@@ -668,6 +749,7 @@
       const hay = `${t.id} ${(t.columns || []).join(" ")}`.toLowerCase();
       if (!term || hay.includes(term)) {
         items.push({
+          kind: joinSourceId ? "join" : "tbl",
           title: joinSourceId ? `Join Path: ${joinSourceId.split(".").pop()} → ${t.name}` : t.id,
           hint: `${(t.columns || []).length} cols`,
           run: () => {
@@ -693,7 +775,9 @@
     paletteItems.forEach((it, idx) => {
       const row = document.createElement("div");
       row.className = "palette-row" + (idx === paletteIdx ? " is-selected" : "");
-      row.innerHTML = `<span>${it.title}</span><span class="palette-hint">${it.hint || ""}</span>`;
+      const kind = it.kind || "cmd";
+      const badgeLabel = kind === "tbl" ? "TBL" : kind === "join" ? "JOIN" : "CMD";
+      row.innerHTML = `<span class="palette-row-left"><span class="palette-badge is-${kind === "tbl" ? "tbl" : "cmd"}">${badgeLabel}</span><span>${it.title}</span></span><span class="palette-hint">${it.hint || ""}</span>`;
       row.addEventListener("click", () => it.run());
       paletteList.appendChild(row);
     });
@@ -787,6 +871,16 @@
     });
   }
   if (connEngineEl) connEngineEl.addEventListener("change", syncDsnPlaceholder);
+  if (modalEngines) {
+    modalEngines.addEventListener("click", (e) => {
+      const pill = e.target.closest(".modal-engine-pill");
+      if (pill && connEngineEl) {
+        connEngineEl.value = pill.dataset.mengine || "postgres";
+        syncDsnPlaceholder();
+        if (connDsnEl) connDsnEl.focus();
+      }
+    });
+  }
   if (btnHeroDrop && ddlFileInput) {
     btnHeroDrop.addEventListener("click", () => ddlFileInput.click());
     ddlFileInput.addEventListener("change", async () => {

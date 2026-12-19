@@ -16,7 +16,9 @@
     <img src="icon.svg" alt="" width="18" height="18" />
     <span>relate</span>
     <span class="brand-sep">/</span>
+    <span class="brand-engine-mono" id="brand-engine-mono">DB</span>
     <span class="brand-db" id="active-db-name">no database</span>
+    <span class="brand-ro-dot" title="Strict Read-Only Mode"></span>
   </button>
 
   <div class="top-actions">
@@ -154,28 +156,35 @@
     <span id="st-counts">0 tables · 0 relations</span>
     <span class="status-pill" id="st-lod">full</span>
     <span class="status-pill amber" id="st-focus" hidden></span>
+    <span class="status-sep"></span>
+    <span class="status-hint"><kbd>Ctrl+P</kbd> Jump</span>
   </div>
 
   <!-- Right-hand 100% Visual Data & Lineage Drawer (spring slide-in) -->
   <aside id="data-drawer" class="data-drawer" aria-hidden="true">
     <div class="drawer-head">
-      <div>
-        <div class="drawer-title" id="drawer-title">table</div>
-        <div class="drawer-sub" id="drawer-sub">read-only preview</div>
+      <div class="drawer-head-id">
+        <span class="drawer-mono" id="drawer-mono">TBL</span>
+        <div>
+          <div class="drawer-title" id="drawer-title">table</div>
+          <div class="drawer-sub" id="drawer-sub">read-only preview</div>
+        </div>
       </div>
-      <div style="display:flex;gap:4px">
+      <div style="display:flex;gap:5px;align-items:center">
         <button id="btn-focus-hops" class="pill-btn" type="button" title="Focus 1-hop neighborhood">Focus 1-Hop</button>
-        <button id="btn-drawer-close" class="pill-btn" type="button">×</button>
+        <button id="btn-drawer-close" class="pill-btn" type="button" title="Close (ESC)">×</button>
       </div>
     </div>
-    <div class="drawer-tabs" id="drawer-tabs">
-      <div class="tab-indicator" id="drawer-tab-indicator" aria-hidden="true"></div>
-      <button class="pill-btn is-active" data-dtab="rows" type="button">Rows</button>
-      <button class="pill-btn" data-dtab="lineage" type="button">Record Lineage</button>
-      <button class="pill-btn" data-dtab="health" type="button">Health</button>
+    <div class="drawer-tabs-wrap">
+      <div class="drawer-tabs" id="drawer-tabs">
+        <div class="tab-indicator" id="drawer-tab-indicator" aria-hidden="true"></div>
+        <button class="pill-btn is-active" data-dtab="rows" type="button">Rows</button>
+        <button class="pill-btn" data-dtab="lineage" type="button">Record Lineage</button>
+        <button class="pill-btn" data-dtab="health" type="button">Health</button>
+      </div>
     </div>
     <div class="drawer-toolbar" id="drawer-toolbar">
-      <select id="filter-col" class="input" style="width:110px"></select>
+      <select id="filter-col" class="input" style="width:112px"></select>
       <input id="filter-val" class="input" style="flex:1" placeholder="Filter exact value…" />
       <button id="btn-pii" class="pill-btn is-active" type="button" title="Toggle PII masking">PII Mask</button>
     </div>
@@ -191,57 +200,81 @@
 
   <!-- Command Palette (Ctrl+P / Ctrl+Shift+P) -->
   <div id="palette-backdrop" class="backdrop" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal modal-palette" role="dialog" aria-modal="true">
       <div class="palette-head">
-        <input id="palette-input" class="palette-input" type="text" placeholder="Jump to table/column or type > for commands…" autocomplete="off" spellcheck="false" />
-        <span class="palette-hint">ESC</span>
+        <span class="palette-icon" aria-hidden="true">⌘</span>
+        <input id="palette-input" class="palette-input" type="text" placeholder="Jump to table, column, or type > for commands…" autocomplete="off" spellcheck="false" />
+        <kbd class="keycap">ESC</kbd>
       </div>
       <div id="palette-list" class="palette-list"></div>
+      <div class="palette-foot">
+        <span><kbd class="keycap">↑↓</kbd> Navigate</span>
+        <span><kbd class="keycap">↵</kbd> Select</span>
+        <span><kbd class="keycap">&gt;</kbd> Commands</span>
+      </div>
     </div>
   </div>
 
-  <!-- Connect Modal -->
+  <!-- Connect Studio Sheet -->
   <div id="connect-backdrop" class="backdrop" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true">
-      <div class="drawer-head">
-        <span class="drawer-title">Connect Read-Only Database</span>
-        <button id="btn-connect-close" class="pill-btn" type="button">×</button>
+    <div class="modal modal-connect" role="dialog" aria-modal="true">
+      <div class="modal-studio-head">
+        <div class="modal-head-left">
+          <img src="icon.svg" alt="" width="24" height="24" />
+          <div>
+            <div class="modal-title-row">
+              <span class="drawer-title">Connect Database</span>
+              <span class="lp-badge">READ-ONLY</span>
+            </div>
+            <div class="drawer-sub" id="conn-proto-hint">PostgreSQL · TCP :5432</div>
+          </div>
+        </div>
+        <button id="btn-connect-close" class="pill-btn" type="button" title="Close (ESC)">×</button>
       </div>
       <div class="modal-body">
-        <div class="form-grid">
-          <div class="field">
-            <label>Engine</label>
-            <select id="conn-engine" class="input">
-              <option value="postgres">PostgreSQL</option>
-              <option value="mysql">MySQL / MariaDB</option>
-              <option value="sqlite">SQLite</option>
-              <option value="mssql">SQL Server</option>
-              <option value="oracle">Oracle</option>
-              <option value="nundb">NunDB (Real-Time KV)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Save Profile As (optional, DPAPI)</label>
-            <input id="conn-name" class="input" placeholder="e.g. prod-readonly" />
-          </div>
+        <div class="lp-section-label">Engine</div>
+        <div class="modal-engines" id="modal-engines">
+          <button type="button" class="modal-engine-pill is-selected" data-mengine="postgres"><span class="me-mono">PG</span>PostgreSQL</button>
+          <button type="button" class="modal-engine-pill" data-mengine="mysql"><span class="me-mono">MY</span>MySQL</button>
+          <button type="button" class="modal-engine-pill" data-mengine="sqlite"><span class="me-mono">SQ</span>SQLite</button>
+          <button type="button" class="modal-engine-pill" data-mengine="mssql"><span class="me-mono">MS</span>SQL Server</button>
+          <button type="button" class="modal-engine-pill" data-mengine="oracle"><span class="me-mono">OR</span>Oracle</button>
+          <button type="button" class="modal-engine-pill is-accent" data-mengine="nundb"><span class="me-mono">NU</span>NunDB</button>
         </div>
+        <select id="conn-engine" class="input" hidden>
+          <option value="postgres">PostgreSQL</option>
+          <option value="mysql">MySQL / MariaDB</option>
+          <option value="sqlite">SQLite</option>
+          <option value="mssql">SQL Server</option>
+          <option value="oracle">Oracle</option>
+          <option value="nundb">NunDB (Real-Time KV)</option>
+        </select>
+
         <div class="field">
           <label>Connection String (DSN)</label>
-          <input id="conn-dsn" class="input" placeholder="postgres://reader:pass@host:5432/dbname" />
+          <input id="conn-dsn" class="input input-lg" placeholder="postgres://reader:pass@localhost:5432/dbname?sslmode=disable" autocomplete="off" spellcheck="false" />
         </div>
-        <details style="color:var(--muted)">
-          <summary style="cursor:pointer;font-size:11px">SSH Bastion Tunnel (optional)</summary>
-          <div class="form-grid" style="margin-top:8px">
+
+        <div class="field">
+          <label>Save Profile As <span style="color:#555;text-transform:none">(optional · encrypted via DPAPI)</span></label>
+          <input id="conn-name" class="input" placeholder="e.g. prod-readonly" autocomplete="off" />
+        </div>
+
+        <details class="ssh-card">
+          <summary>SSH Bastion Tunnel <span class="lp-muted-tag">optional</span></summary>
+          <div class="form-grid" style="margin-top:10px">
             <input id="ssh-host" class="input" placeholder="Bastion host" />
             <input id="ssh-user" class="input" placeholder="SSH user" />
             <input id="ssh-key" class="input" placeholder="Private key path" />
             <input id="ssh-remote" class="input" placeholder="Remote DB host:port" />
           </div>
         </details>
-        <div id="conn-error" style="color:var(--coral);font-size:11px" hidden></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+
+        <div id="conn-error" class="conn-error" hidden></div>
+
+        <div class="modal-foot">
           <button id="btn-modal-demo" class="pill-btn" type="button">Load Demo SQLite</button>
-          <button id="btn-modal-go" class="pill-btn is-amber" type="button">Connect Read-Only</button>
+          <button id="btn-modal-go" class="studio-cta" type="button">Connect Read-Only <span>→</span></button>
         </div>
       </div>
     </div>
