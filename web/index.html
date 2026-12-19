@@ -24,6 +24,42 @@
   <div class="top-actions">
     <button id="btn-connect" class="pill-btn is-amber" type="button">Connect</button>
     <button id="btn-disconnect" class="pill-btn is-danger" type="button" hidden>Disconnect</button>
+    <span class="divider"></span>
+    <div class="layout-menu-wrap">
+      <button id="btn-layout" class="pill-btn" type="button" title="Switch organization mode or re-arrange (R)">
+        <span id="layout-label">Domain</span>
+        <span class="caret">▾</span>
+      </button>
+      <div id="layout-popover" class="layout-popover" role="menu" aria-hidden="true">
+        <div class="lp-pop-head">Organization Mode</div>
+        <button class="layout-opt is-active" data-layout="domain" type="button">
+          <span class="lo-mono">DOM</span>
+          <span class="lo-text"><strong>Domain Clusters</strong><small>Auto-group related tables into islands</small></span>
+        </button>
+        <button class="layout-opt" data-layout="flow" type="button">
+          <span class="lo-mono">FLW</span>
+          <span class="lo-text"><strong>Dependency Flow</strong><small>Left-to-right FK hierarchy</small></span>
+        </button>
+        <button class="layout-opt" data-layout="radial" type="button">
+          <span class="lo-mono">RAD</span>
+          <span class="lo-text"><strong>Hub Radial</strong><small>Core hubs in center, satellites outside</small></span>
+        </button>
+        <button class="layout-opt" data-layout="grid" type="button">
+          <span class="lo-mono">GRD</span>
+          <span class="lo-text"><strong>Compact Grid</strong><small>Dense catalog scan for 60+ tables</small></span>
+        </button>
+        <button class="layout-opt" data-layout="schema" type="button">
+          <span class="lo-mono">SCH</span>
+          <span class="lo-text"><strong>By SQL Schema</strong><small>Strict database schema boundaries</small></span>
+        </button>
+        <div class="lp-pop-foot">
+          <button id="btn-rearrange" class="layout-rearrange" type="button">
+            <span>↻ Re-arrange layout</span>
+            <kbd class="keycap">R</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
     <button id="btn-virtual" class="pill-btn" type="button" title="Toggle inferred *_id virtual relations">Virtual FKs</button>
     <button id="btn-health" class="pill-btn" type="button" title="Catalog Health X-Ray">Health</button>
     <button id="btn-fit" class="pill-btn" type="button" title="Fit view (0)">Fit</button>

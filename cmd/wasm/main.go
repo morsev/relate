@@ -111,6 +111,18 @@ func main() {
 		return nil
 	}))
 
+	api.Set("setLayoutMode", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) >= 1 {
+			eng.SetLayoutMode(args[0].String())
+		}
+		return nil
+	}))
+
+	api.Set("rearrange", js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		eng.Rearrange()
+		return nil
+	}))
+
 	api.Set("focusOnTable", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		if len(args) >= 1 {
 			return eng.FocusOnTable(args[0].String())

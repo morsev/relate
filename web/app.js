@@ -12,6 +12,10 @@
   const activeDbEl = document.getElementById("active-db-name");
   const btnConnect = document.getElementById("btn-connect");
   const btnDisconnect = document.getElementById("btn-disconnect");
+  const btnLayout = document.getElementById("btn-layout");
+  const layoutLabel = document.getElementById("layout-label");
+  const layoutPopover = document.getElementById("layout-popover");
+  const btnRearrange = document.getElementById("btn-rearrange");
   const btnVirtual = document.getElementById("btn-virtual");
   const btnHealth = document.getElementById("btn-health");
   const btnFit = document.getElementById("btn-fit");
@@ -63,6 +67,7 @@
   const nodeAlpha = new Map(); // id -> current smooth opacity
   const nodeLift = new Map();  // id -> current smooth hover/select lift 0..1
   const edgeAlpha = new Map(); // id -> current smooth opacity
+  const displayPos = new Map(); // id -> { x, y } smooth morphing position
 
   // Command palette state
   let paletteOpen = false;
@@ -152,8 +157,24 @@
     }
 
     const fadeA = 1 - Math.exp(-14 * dt);
+    const posA = 1 - Math.exp(-13 * dt);
     for (const tc of state.tables || []) {
       const id = tc.table.id;
+      if (!displayPos.has(id) || state.isDragging) {
+        displayPos.set(id, { x: tc.rect.x, y: tc.rect.y });
+      } else {
+        const curP = displayPos.get(id);
+        const dx = tc.rect.x - curP.x;
+        const dy = tc.rect.y - curP.y;
+        if (Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35) {
+          curP.x += dx * posA;
+          curP.y += dy * posA;
+          settling = true;
+        } else {
+          curP.x = tc.rect.x;
+          curP.y = tc.rect.y;
+        }
+      }
       const targetAlpha = focusHover && !neighborSet.has(id) && !tc.inJoinPath ? 0.24 : 1.0;
       const targetLift = id === state.hoverId || id === state.selectedId ? 1.0 : 0.0;
       const curA = nodeAlpha.has(id) ? nodeAlpha.get(id) : 1.0;
@@ -275,6 +296,15 @@
 
     const focusHover = state.hoverId || state.selectedId || "";
 
+    // Precompute morph offsets so FK curves stay glued to cards while gliding between layouts
+    const morphOffset = new Map();
+    for (const tc of state.tables || []) {
+      const dp = displayPos.get(tc.table.id);
+      if (dp) {
+        morphOffset.set(tc.table.id, { dx: dp.x - tc.rect.x, dy: dp.y - tc.rect.y });
+      }
+    }
+
     // 2. Column-anchored Cubic Bezier FK curves + crisp chevron arrows + animated flow bead
     for (const rc of state.relations || []) {
       const rel = rc.relation;
@@ -283,30 +313,37 @@
       const alpha = edgeAlpha.has(rel.id) ? edgeAlpha.get(rel.id) : 0.85;
       const col = rc.inJoinPath ? "#D49A6A" : rel.virtual ? "#8A8A8A" : "#6B9AC4";
 
+      const fOff = morphOffset.get(rel.fromTable) || { dx: 0, dy: 0 };
+      const tOff = morphOffset.get(rel.toTable) || { dx: 0, dy: 0 };
+      const p0 = { x: rc.from.x + fOff.dx, y: rc.from.y + fOff.dy };
+      const p1 = { x: rc.control.x + fOff.dx, y: rc.control.y + fOff.dy };
+      const p2 = { x: rc.control2.x + tOff.dx, y: rc.control2.y + tOff.dy };
+      const p3 = { x: rc.to.x + tOff.dx, y: rc.to.y + tOff.dy };
+
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = col;
       ctx.lineWidth = (rc.inJoinPath ? 2.2 : isActive ? 1.65 : 1.15) / Math.max(0.55, cam.zoom);
       if (rel.virtual) ctx.setLineDash([5, 4]);
       ctx.beginPath();
-      ctx.moveTo(rc.from.x, rc.from.y);
-      ctx.bezierCurveTo(rc.control.x, rc.control.y, rc.control2.x, rc.control2.y, rc.to.x, rc.to.y);
+      ctx.moveTo(p0.x, p0.y);
+      ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Origin anchor dot on FK side + crisp directional chevron at PK target
       ctx.fillStyle = "#0A0A0A";
       ctx.beginPath();
-      ctx.arc(rc.from.x, rc.from.y, 2.8, 0, Math.PI * 2);
+      ctx.arc(p0.x, p0.y, 2.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      drawChevronArrow(rc.to, rc.control2, col, cam.zoom);
+      drawChevronArrow(p3, p2, col, cam.zoom);
 
       // Smooth flowing directional bead along active connections (FK -> PK)
       if (isActive && alpha > 0.35) {
         const phase = (now / 1400) % 1;
-        const pt = evalCubic(rc.from, rc.control, rc.control2, rc.to, phase);
+        const pt = evalCubic(p0, p1, p2, p3, phase);
         ctx.fillStyle = rc.inJoinPath ? "#F2D2B4" : "#A6CCE8";
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 2.6 / Math.max(0.65, cam.zoom), 0, Math.PI * 2);
@@ -315,11 +352,12 @@
       ctx.restore();
     }
 
-    // 3. Table Cards (LOD + staggered easeOutBack pop-in + smooth lift & dim)
+    // 3. Table Cards (LOD + staggered easeOutBack pop-in + smooth morph & lift)
     const lod = state.lod || "full";
     for (const tc of state.tables || []) {
       const t = tc.table;
-      const r = tc.rect;
+      const dp = displayPos.get(t.id);
+      const r = dp ? { x: dp.x, y: dp.y, w: tc.rect.w, h: tc.rect.h } : tc.rect;
       const isSel = t.id === state.selectedId;
       const isHov = t.id === state.hoverId;
       const alpha = nodeAlpha.has(t.id) ? nodeAlpha.get(t.id) : 1.0;
@@ -455,6 +493,7 @@
   }
 
   const ENGINE_MONOS = { postgres: "PG", mysql: "MY", sqlite: "SQ", mssql: "MS", oracle: "OR", nundb: "NU", ddl: "DDL" };
+  const LAYOUT_LABELS = { domain: "Domain", flow: "Flow", radial: "Radial", grid: "Grid", schema: "Schema" };
 
   function syncChrome(state) {
     const hasDB = state.totalTables > 0;
@@ -467,6 +506,13 @@
       brandEngineMono.classList.toggle("is-slate", engKey === "nundb" || engKey === "ddl");
     }
     activeDbEl.textContent = state.databaseName || "no database";
+    const lm = state.layoutMode || "domain";
+    if (layoutLabel) layoutLabel.textContent = LAYOUT_LABELS[lm] || "Domain";
+    if (layoutPopover) {
+      for (const opt of layoutPopover.querySelectorAll(".layout-opt")) {
+        opt.classList.toggle("is-active", opt.dataset.layout === lm);
+      }
+    }
     stCounts.textContent = `${state.totalTables} tables · ${state.totalRelations} relations`;
     stLod.textContent = `LOD: ${state.lod}`;
     zoomPill.textContent = `${Math.round((state.camera.zoom || 1) * 100)}%`;
@@ -643,6 +689,7 @@
     nodeAlpha.clear();
     nodeLift.clear();
     edgeAlpha.clear();
+    displayPos.clear();
     displayCam.initialized = false;
     window.RelateDrawer.close();
     if (window.RelateEngine) window.RelateEngine.clear();
@@ -727,6 +774,12 @@
       { title: "Connect Live Database…", hint: "PG / MySQL / SQLite / MSSQL / Oracle / NunDB", run: () => { closePalette(); openConnectModal(); } },
       { title: "Disconnect Database", hint: "close session", run: () => { closePalette(); disconnectDB(); } },
       { title: "Explore Demo SQLite Database", hint: "sample SaaS", run: () => { closePalette(); loadDemoDB(); } },
+      { title: "Layout: Domain Clusters", hint: "islands", run: () => { closePalette(); applyLayout("domain"); } },
+      { title: "Layout: Dependency Flow", hint: "L → R", run: () => { closePalette(); applyLayout("flow"); } },
+      { title: "Layout: Hub Radial", hint: "core rings", run: () => { closePalette(); applyLayout("radial"); } },
+      { title: "Layout: Compact Grid", hint: "60+ tables", run: () => { closePalette(); applyLayout("grid"); } },
+      { title: "Layout: By SQL Schema", hint: "schemas", run: () => { closePalette(); applyLayout("schema"); } },
+      { title: "Re-arrange Layout", hint: "R", run: () => { closePalette(); rearrangeLayout(); } },
       { title: "Toggle Virtual *_id Relations", hint: "dashed", run: () => { closePalette(); window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } },
       { title: "Catalog Health X-Ray", hint: "metadata", run: () => { closePalette(); window.RelateDrawer.openHealth(lastState ? lastState.health : []); } },
       { title: "Fit Schema to View", hint: "0", run: () => { closePalette(); window.RelateEngine.fitToView(); forceRender = true; } },
@@ -852,7 +905,8 @@
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
     if (e.code === "Space") { spaceDown = true; canvas.style.cursor = "grab"; }
     else if (key === "0" && window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; }
-    else if (e.key === "Escape") { window.RelateDrawer.close(); closeConnectModal(); }
+    else if (key === "r" && window.RelateEngine) { rearrangeLayout(); }
+    else if (e.key === "Escape") { window.RelateDrawer.close(); closeConnectModal(); closeLayoutPopover(); }
   });
 
   window.addEventListener("keyup", (e) => {
@@ -890,6 +944,50 @@
     });
   }
   btnConnectClose.addEventListener("click", closeConnectModal);
+  function toggleLayoutPopover(force) {
+    if (!layoutPopover || !btnLayout) return;
+    const open = typeof force === "boolean" ? force : !layoutPopover.classList.contains("is-open");
+    layoutPopover.classList.toggle("is-open", open);
+    layoutPopover.setAttribute("aria-hidden", open ? "false" : "true");
+    btnLayout.classList.toggle("is-open", open);
+  }
+  function closeLayoutPopover() { toggleLayoutPopover(false); }
+
+  function applyLayout(mode) {
+    if (!window.RelateEngine) return;
+    closeLayoutPopover();
+    window.RelateEngine.setLayoutMode(mode);
+    forceRender = true;
+    scheduleLayoutSave();
+  }
+
+  function rearrangeLayout() {
+    if (!window.RelateEngine) return;
+    closeLayoutPopover();
+    window.RelateEngine.rearrange();
+    forceRender = true;
+    scheduleLayoutSave();
+  }
+
+  if (btnLayout) {
+    btnLayout.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleLayoutPopover();
+    });
+  }
+  if (layoutPopover) {
+    layoutPopover.addEventListener("click", (e) => {
+      const opt = e.target.closest(".layout-opt");
+      if (opt && opt.dataset.layout) applyLayout(opt.dataset.layout);
+    });
+  }
+  if (btnRearrange) btnRearrange.addEventListener("click", rearrangeLayout);
+  window.addEventListener("click", (e) => {
+    if (layoutPopover && layoutPopover.classList.contains("is-open") && !e.target.closest(".layout-menu-wrap")) {
+      closeLayoutPopover();
+    }
+  });
+
   btnDisconnect.addEventListener("click", disconnectDB);
   btnHeroDemo.addEventListener("click", loadDemoDB);
   btnModalDemo.addEventListener("click", loadDemoDB);

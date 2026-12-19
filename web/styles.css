@@ -227,6 +227,154 @@ body.is-home .status-bar {
   margin: 0 2px;
 }
 
+/* Studio Layout Picker Popover */
+.layout-menu-wrap {
+  position: relative;
+}
+
+.caret {
+  font-size: 9px;
+  color: var(--muted);
+  transition: transform 200ms var(--spring);
+}
+
+#btn-layout.is-open .caret {
+  transform: rotate(180deg);
+}
+
+.layout-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 284px;
+  padding: 6px;
+  border-radius: 13px;
+  background:
+    radial-gradient(240px 140px at 10% 0%, rgba(212, 154, 106, 0.08), transparent 70%),
+    rgba(15, 15, 15, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.96);
+  transform-origin: top right;
+  transition: opacity 180ms ease, transform 240ms var(--spring);
+  z-index: 35;
+}
+
+.layout-popover.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.lp-pop-head {
+  padding: 5px 8px 6px;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #666;
+}
+
+.layout-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--mono);
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 160ms var(--spring);
+}
+
+.layout-opt:hover {
+  background: rgba(255, 255, 255, 0.05);
+  transform: translateX(2px);
+}
+
+.layout-opt.is-active {
+  background: rgba(212, 154, 106, 0.11);
+  border-color: rgba(212, 154, 106, 0.32);
+}
+
+.lo-mono {
+  width: 28px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.layout-opt.is-active .lo-mono {
+  background: rgba(212, 154, 106, 0.16);
+  border-color: rgba(212, 154, 106, 0.35);
+  color: var(--amber);
+}
+
+.lo-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lo-text strong {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.lo-text small {
+  font-size: 9.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.lp-pop-foot {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.layout-rearrange {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--slate);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.layout-rearrange:hover {
+  background: rgba(107, 154, 196, 0.12);
+  border-color: rgba(107, 154, 196, 0.35);
+  color: var(--ink);
+}
+
 .status-bar {
   position: fixed;
   bottom: 14px;

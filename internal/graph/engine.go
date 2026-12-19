@@ -112,6 +112,7 @@ type RenderState struct {
 	Cursor       string                 `json:"cursor"`
 	EngineName   string                 `json:"engineName,omitempty"`
 	DatabaseName string                 `json:"databaseName,omitempty"`
+	LayoutMode   string                 `json:"layoutMode,omitempty"`
 }
 
 // Engine holds the interactive ERD state inside Go WASM.
@@ -134,6 +135,7 @@ type Engine struct {
 	focusSet    map[string]bool
 	showVirtual bool
 	joinPath    *schema.JoinPath
+	layoutMode  LayoutMode
 
 	draggingID  string
 	dragOffset  Vec2
@@ -146,13 +148,14 @@ type Engine struct {
 // NewEngine creates an empty graph engine.
 func NewEngine() *Engine {
 	return &Engine{
-		rects:     make(map[string]Rect),
-		tableByID: make(map[string]schema.Table),
-		savedPos:  make(map[string]Vec2),
-		camera:    Camera{X: 60, Y: 60, Zoom: 0.9},
-		viewW:     1280,
-		viewH:     800,
-		dirty:     true,
+		rects:      make(map[string]Rect),
+		tableByID:  make(map[string]schema.Table),
+		savedPos:   make(map[string]Vec2),
+		camera:     Camera{X: 60, Y: 60, Zoom: 0.9},
+		viewW:      1280,
+		viewH:      800,
+		layoutMode: LayoutDomain,
+		dirty:      true,
 	}
 }
 
@@ -177,7 +180,10 @@ func (e *Engine) LoadSchema(db schema.DatabaseSchema, saved map[string]Vec2) {
 	for _, t := range db.Tables {
 		e.tableByID[t.ID] = t
 	}
-	e.rects, e.clusters = ComputeLayout(db, e.savedPos)
+	if e.layoutMode == "" {
+		e.layoutMode = LayoutDomain
+	}
+	e.rects, e.clusters = ComputeLayoutMode(db, e.layoutMode, e.savedPos)
 	e.focusRootID = ""
 	e.focusSet = nil
 	e.joinPath = nil
@@ -185,6 +191,22 @@ func (e *Engine) LoadSchema(db schema.DatabaseSchema, saved map[string]Vec2) {
 	e.selectedID = ""
 	e.FitToView()
 	e.dirty = true
+}
+
+// SetLayoutMode switches the organization algorithm, clears manual drag offsets, and refits the view.
+func (e *Engine) SetLayoutMode(mode string) {
+	e.layoutMode = NormalizeLayoutMode(mode)
+	e.savedPos = make(map[string]Vec2)
+	if len(e.db.Tables) > 0 {
+		e.rects, e.clusters = ComputeLayoutMode(e.db, e.layoutMode, nil)
+		e.FitToView()
+	}
+	e.dirty = true
+}
+
+// Rearrange recomputes the active layout mode cleanly (resetting any manual card drags).
+func (e *Engine) Rearrange() {
+	e.SetLayoutMode(string(e.layoutMode))
 }
 
 // Clear resets the graph engine to an empty state (used on Disconnect).
@@ -595,6 +617,7 @@ func (e *Engine) GetRenderState() RenderState {
 		Cursor:       cursor,
 		EngineName:   e.db.Engine,
 		DatabaseName: e.db.Name,
+		LayoutMode:   string(e.layoutMode),
 	}
 }
 
