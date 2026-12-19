@@ -1,0 +1,6 @@
+relate.exe
+relate-cli.exe
+dist/
+web/main.wasm
+*.test
+*.out
