@@ -62,6 +62,8 @@ func (s *Server) ServeAPI(w http.ResponseWriter, r *http.Request) bool {
 		s.handleConnectionByID(w, r, strings.TrimPrefix(p, "/api/connections/"))
 	case p == "/api/connect":
 		s.handleConnect(w, r)
+	case p == "/api/disconnect":
+		s.handleDisconnect(w, r)
 	case p == "/api/demo":
 		s.handleDemo(w, r)
 	case p == "/api/rows":
@@ -182,6 +184,22 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		"layout": layout,
 		"dbKey":  key,
 	})
+}
+
+func (s *Server) handleDisconnect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	if s.activeDriver != nil {
+		_ = s.activeDriver.Close()
+		s.activeDriver = nil
+	}
+	s.activeSchema = schema.DatabaseSchema{}
+	s.activeKey = ""
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDemo(w http.ResponseWriter, r *http.Request) {

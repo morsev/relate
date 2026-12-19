@@ -155,6 +155,10 @@
   }
 
   async function openLineageForRow(tableId, pkCol, pkVal) {
+    if (window.RelateMotionUI) {
+      window.RelateMotionUI.setWorking(true, "Tracing lineage…");
+      window.RelateMotionUI.triggerWave("center", 0.78, 0.42);
+    }
     activeTab = "lineage";
     for (const b of tabBtns) b.classList.toggle("is-active", b.dataset.dtab === "lineage");
     toolbarEl.hidden = true;
@@ -172,6 +176,8 @@
       renderLineage();
     } catch (err) {
       bodyEl.innerHTML = `<div style="padding:12px;color:var(--coral)">${escapeHTML(err.message)}</div>`;
+    } finally {
+      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
     }
   }
 

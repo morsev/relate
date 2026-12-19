@@ -187,6 +187,25 @@ func (e *Engine) LoadSchema(db schema.DatabaseSchema, saved map[string]Vec2) {
 	e.dirty = true
 }
 
+// Clear resets the graph engine to an empty state (used on Disconnect).
+func (e *Engine) Clear() {
+	e.db = schema.DatabaseSchema{}
+	e.virtualRels = nil
+	e.rects = make(map[string]Rect)
+	e.tableByID = make(map[string]schema.Table)
+	e.clusters = nil
+	e.savedPos = make(map[string]Vec2)
+	e.diff = nil
+	e.selectedID = ""
+	e.hoverID = ""
+	e.focusRootID = ""
+	e.focusHops = 0
+	e.focusSet = nil
+	e.joinPath = nil
+	e.camera = Camera{X: 60, Y: 60, Zoom: 0.9}
+	e.dirty = true
+}
+
 // FitToView frames all active tables (or focused tables) smoothly inside the viewport.
 func (e *Engine) FitToView() {
 	minX, minY := math.Inf(1), math.Inf(1)

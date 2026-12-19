@@ -13,7 +13,18 @@
   const btnVirtual = document.getElementById("btn-virtual");
   const btnHealth = document.getElementById("btn-health");
   const btnFit = document.getElementById("btn-fit");
+  const btnSidebar = document.getElementById("btn-sidebar");
+  const btnTopDisconnect = document.getElementById("btn-top-disconnect");
+  const btnVoice = document.getElementById("btn-voice");
   const zoomPill = document.getElementById("zoom-pill");
+  const explorerSidebar = document.getElementById("explorer-sidebar");
+  const expConnName = document.getElementById("exp-conn-name");
+  const expConnActions = document.getElementById("exp-conn-actions");
+  const expConnEngine = document.getElementById("exp-conn-engine");
+  const btnExpDisconnect = document.getElementById("btn-exp-disconnect");
+  const expSearch = document.getElementById("exp-search");
+  const expSearchBeam = document.getElementById("exp-search-beam");
+  const expList = document.getElementById("exp-list");
   const emptyHero = document.getElementById("empty-hero");
   const btnHeroDemo = document.getElementById("btn-hero-demo");
   const btnHeroConnect = document.getElementById("btn-hero-connect");
@@ -303,7 +314,12 @@
   }
 
   function syncChrome(state) {
-    emptyHero.hidden = state.totalTables > 0;
+    const hasDB = state.totalTables > 0;
+    emptyHero.hidden = hasDB;
+    btnTopDisconnect.hidden = !hasDB;
+    expConnActions.hidden = !hasDB;
+    expConnName.textContent = hasDB ? (state.databaseName || "schema") : "Disconnected";
+    expConnEngine.textContent = hasDB ? (state.engineName || "ddl") : "";
     activeDbEl.textContent = state.databaseName ? `${state.engineName}:${state.databaseName}` : "no database";
     stCounts.textContent = `${state.totalTables} tables · ${state.totalRelations} relations`;
     stLod.textContent = `LOD: ${state.lod}`;
@@ -326,6 +342,148 @@
       joinBannerText.textContent = "Join Path: " + state.joinPath.tables.map((t) => t.split(".").pop()).join(" → ");
     } else {
       joinBanner.hidden = true;
+    }
+
+    renderExplorer(state);
+  }
+
+  let savedConnsCache = [];
+  async function refreshSavedConnections() {
+    try {
+      const res = await fetch("/api/connections");
+      if (res.ok) savedConnsCache = await res.json();
+    } catch (_) {}
+    if (lastState) renderExplorer(lastState);
+  }
+
+  function renderExplorer(state) {
+    if (!expList) return;
+    const filter = (expSearch.value || "").trim().toLowerCase();
+    expSearchBeam.classList.toggle("is-active", filter.length > 0);
+    expList.innerHTML = "";
+
+    if (!state || state.totalTables === 0) {
+      const hdr = document.createElement("div");
+      hdr.className = "exp-schema-label";
+      hdr.textContent = "Quick Start";
+      expList.appendChild(hdr);
+
+      const demoRow = document.createElement("div");
+      demoRow.className = "exp-row";
+      demoRow.innerHTML = `<span>Demo SaaS (SQLite)</span><span class="exp-row-meta" style="color:var(--amber)">7 tbls</span>`;
+      demoRow.addEventListener("click", () => loadDemoDB());
+      expList.appendChild(demoRow);
+
+      const connRow = document.createElement("div");
+      connRow.className = "exp-row";
+      connRow.innerHTML = `<span>+ Connect Live DB…</span><span class="exp-row-meta">5 engines</span>`;
+      connRow.addEventListener("click", () => { connectBackdrop.hidden = false; });
+      expList.appendChild(connRow);
+
+      if (savedConnsCache.length > 0) {
+        const sh = document.createElement("div");
+        sh.className = "exp-schema-label";
+        sh.textContent = "Saved Connections (DPAPI)";
+        expList.appendChild(sh);
+        for (const p of savedConnsCache) {
+          const r = document.createElement("div");
+          r.className = "exp-row";
+          r.innerHTML = `<span>${p.name}</span><span class="exp-row-meta">${p.engine}</span>`;
+          r.addEventListener("click", () => connectSavedProfile(p.id));
+          expList.appendChild(r);
+        }
+      }
+      return;
+    }
+
+    const tables = window.RelateEngine ? JSON.parse(window.RelateEngine.searchTables() || "[]") : [];
+    const healthByTbl = new Map();
+    for (const h of state.health || []) {
+      const prev = healthByTbl.get(h.tableId);
+      if (!prev || h.severity === "warning") healthByTbl.set(h.tableId, h.severity);
+    }
+
+    const bySchema = new Map();
+    for (const t of tables) {
+      const hay = `${t.id} ${(t.columns || []).join(" ")}`.toLowerCase();
+      if (filter && !hay.includes(filter)) continue;
+      const sc = t.schema || "public";
+      if (!bySchema.has(sc)) bySchema.set(sc, []);
+      bySchema.get(sc).push(t);
+    }
+
+    for (const [sc, list] of bySchema.entries()) {
+      const lbl = document.createElement("div");
+      lbl.className = "exp-schema-label";
+      lbl.textContent = `${sc} (${list.length})`;
+      expList.appendChild(lbl);
+
+      for (const t of list) {
+        const row = document.createElement("div");
+        row.className = "exp-row" + (t.id === state.selectedId ? " is-selected" : "");
+        const sev = healthByTbl.get(t.id);
+        const dot = sev ? `<span class="exp-dot" style="background:${sev === "warning" ? "#D49A6A" : "#6B9AC4"}"></span>` : "";
+        row.innerHTML = `<span>${t.name}</span><span class="exp-row-meta">${dot}${(t.columns || []).length}c</span>`;
+        row.addEventListener("click", () => {
+          window.RelateEngine.focusOnTable(t.id);
+          forceRender = true;
+          const raw = window.RelateEngine.getRenderState(true);
+          if (raw) {
+            lastState = JSON.parse(raw);
+            syncChrome(lastState);
+            const tc = (lastState.tables || []).find((x) => x.table.id === t.id);
+            if (tc) {
+              const rels = (lastState.relations || []).map((r) => r.relation);
+              window.RelateDrawer.openTable(tc.table, rels, lastState.health, isLiveDB);
+            }
+          }
+        });
+        expList.appendChild(row);
+      }
+    }
+  }
+
+  async function disconnectDB() {
+    if (window.RelateMotionUI) {
+      window.RelateMotionUI.triggerWave("horizontal", 0.1, 0.5);
+      window.RelateMotionUI.setWorking(false, "Disconnected");
+    }
+    try {
+      await fetch("/api/disconnect", { method: "POST" });
+    } catch (_) {}
+    isLiveDB = false;
+    activeDBKey = "";
+    knownIds.clear();
+    displayCam.initialized = false;
+    window.RelateDrawer.close();
+    if (window.RelateEngine) {
+      window.RelateEngine.clear();
+    }
+    forceRender = true;
+    await refreshSavedConnections();
+  }
+
+  async function connectSavedProfile(profileId) {
+    if (window.RelateMotionUI) window.RelateMotionUI.setWorking(true, "Connecting…");
+    try {
+      const res = await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "connection failed");
+      isLiveDB = true;
+      activeDBKey = data.dbKey || "";
+      knownIds.clear();
+      displayCam.initialized = false;
+      window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
+      if (window.RelateMotionUI) window.RelateMotionUI.triggerWave("vertical", 0.5, 0.85);
+      forceRender = true;
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
     }
   }
 
@@ -367,20 +525,27 @@
 
   async function loadDemoDB() {
     connError.hidden = true;
-    const res = await fetch("/api/demo", { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "demo failed");
-    isLiveDB = true;
-    activeDBKey = data.dbKey || "sqlite:demo-saas.db";
-    knownIds.clear();
-    displayCam.initialized = false;
-    window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
-    connectBackdrop.hidden = true;
-    forceRender = true;
+    if (window.RelateMotionUI) window.RelateMotionUI.setWorking(true, "Loading demo…");
+    try {
+      const res = await fetch("/api/demo", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "demo failed");
+      isLiveDB = true;
+      activeDBKey = data.dbKey || "sqlite:demo-saas.db";
+      knownIds.clear();
+      displayCam.initialized = false;
+      window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
+      connectBackdrop.hidden = true;
+      if (window.RelateMotionUI) window.RelateMotionUI.triggerWave("vertical", 0.5, 0.55);
+      forceRender = true;
+    } finally {
+      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
+    }
   }
 
   async function connectLiveDB() {
     connError.hidden = true;
+    if (window.RelateMotionUI) window.RelateMotionUI.setWorking(true, "Introspecting…");
     const engine = document.getElementById("conn-engine").value;
     const dsn = document.getElementById("conn-dsn").value.trim();
     const saveName = document.getElementById("conn-name").value.trim();
@@ -410,10 +575,14 @@
       displayCam.initialized = false;
       window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
       connectBackdrop.hidden = true;
+      if (window.RelateMotionUI) window.RelateMotionUI.triggerWave("vertical", 0.5, 0.6);
       forceRender = true;
+      refreshSavedConnections();
     } catch (err) {
       connError.textContent = err.message;
       connError.hidden = false;
+    } finally {
+      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
     }
   }
 
@@ -437,7 +606,9 @@
     const term = (isCmd ? q.slice(1) : q).trim().toLowerCase();
     const cmds = [
       { title: "Connect Live Database…", hint: "PG / MySQL / SQLite / MSSQL / Oracle", run: () => { closePalette(); connectBackdrop.hidden = false; } },
+      { title: "Disconnect Database", hint: "close session", run: () => { closePalette(); disconnectDB(); } },
       { title: "Explore Demo SQLite Database", hint: "sample SaaS", run: () => { closePalette(); loadDemoDB(); } },
+      { title: "Toggle Voice Ring & Position", hint: "audio", run: () => { closePalette(); if (window.RelateMotionUI) window.RelateMotionUI.toggleVoiceSheet(); } },
       { title: "Toggle Virtual *_id Relations", hint: "dashed", run: () => { closePalette(); window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } },
       { title: "Catalog Health X-Ray", hint: "metadata", run: () => { closePalette(); window.RelateDrawer.openHealth(lastState ? lastState.health : []); } },
       { title: "Fit Schema to View", hint: "0", run: () => { closePalette(); window.RelateEngine.fitToView(); forceRender = true; } },
@@ -562,6 +733,7 @@
     }
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
     if (e.code === "Space") { spaceDown = true; canvas.style.cursor = "grab"; }
+    else if (e.key === "[") { explorerSidebar.classList.toggle("is-collapsed"); btnSidebar.classList.toggle("is-active", !explorerSidebar.classList.contains("is-collapsed")); }
     else if (key === "0" && window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; }
     else if (e.key === "Escape") { window.RelateDrawer.close(); connectBackdrop.hidden = true; }
   });
@@ -583,6 +755,23 @@
   zoomPill.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; } });
   btnVirtual.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } });
   btnHealth.addEventListener("click", () => window.RelateDrawer.openHealth(lastState ? lastState.health : []));
+  btnSidebar.addEventListener("click", () => {
+    explorerSidebar.classList.toggle("is-collapsed");
+    btnSidebar.classList.toggle("is-active", !explorerSidebar.classList.contains("is-collapsed"));
+  });
+  btnExpDisconnect.addEventListener("click", () => disconnectDB());
+  btnTopDisconnect.addEventListener("click", () => disconnectDB());
+  btnVoice.addEventListener("click", () => { if (window.RelateMotionUI) window.RelateMotionUI.toggleVoiceSheet(); });
+  expSearch.addEventListener("input", () => { if (lastState) renderExplorer(lastState); });
+
+  const gooFit = document.getElementById("goo-fit");
+  const gooVirt = document.getElementById("goo-virt");
+  const gooHealth = document.getElementById("goo-health");
+  const gooVoice = document.getElementById("goo-voice");
+  if (gooFit) gooFit.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; } });
+  if (gooVirt) gooVirt.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } });
+  if (gooHealth) gooHealth.addEventListener("click", () => window.RelateDrawer.openHealth(lastState ? lastState.health : []));
+  if (gooVoice) gooVoice.addEventListener("click", () => { if (window.RelateMotionUI) window.RelateMotionUI.toggleVoiceSheet(); });
   stFocus.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.setFocusNeighborhood("", 0); forceRender = true; } });
   btnClearJoin.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.clearJoinPath(); forceRender = true; } });
   btnCopyJoin.addEventListener("click", () => {
@@ -625,6 +814,8 @@
       await new Promise((r) => requestAnimationFrame(r));
     }
     window.RelateEngine.setViewport(window.innerWidth, window.innerHeight);
+    if (window.RelateMotionUI) window.RelateMotionUI.init();
+    refreshSavedConnections();
     if (document.fonts && document.fonts.load) {
       await Promise.race([
         document.fonts.load('400 13px "JetBrains Mono"'),
