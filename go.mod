@@ -6,6 +6,7 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/microsoft/go-mssqldb v1.12.0
+	github.com/relate-dev/nundb-go v0.0.0
 	github.com/sijms/go-ora/v2 v2.9.0
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
@@ -34,3 +35,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+replace github.com/relate-dev/nundb-go => ../nundb-go

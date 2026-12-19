@@ -17,7 +17,13 @@
   const zoomPill = document.getElementById("zoom-pill");
   const emptyHero = document.getElementById("empty-hero");
   const btnHeroDemo = document.getElementById("btn-hero-demo");
-  const btnHeroConnect = document.getElementById("btn-hero-connect");
+  const btnHeroDrop = document.getElementById("btn-hero-drop");
+  const ddlFileInput = document.getElementById("ddl-file-input");
+  const engineDock = document.getElementById("engine-dock");
+  const savedWrap = document.getElementById("saved-connections-wrap");
+  const savedList = document.getElementById("saved-connections-list");
+  const connEngineEl = document.getElementById("conn-engine");
+  const connDsnEl = document.getElementById("conn-dsn");
   const stCounts = document.getElementById("st-counts");
   const stLod = document.getElementById("st-lod");
   const stFocus = document.getElementById("st-focus");
@@ -394,6 +400,7 @@
 
   function syncChrome(state) {
     const hasDB = state.totalTables > 0;
+    document.body.classList.toggle("is-home", !hasDB);
     emptyHero.classList.toggle("is-visible", !hasDB);
     btnDisconnect.hidden = !hasDB;
     activeDbEl.textContent = state.databaseName ? `${state.engineName}:${state.databaseName}` : "no database";
@@ -456,14 +463,93 @@
     }, 500);
   }
 
-  function openConnectModal() {
+  const DSN_PLACEHOLDERS = {
+    postgres: "postgres://reader:pass@localhost:5432/dbname?sslmode=disable",
+    mysql: "reader:pass@tcp(localhost:3306)/dbname",
+    sqlite: "C:/path/to/database.db",
+    mssql: "sqlserver://reader:pass@localhost:1433?database=mydb",
+    oracle: "oracle://reader:pass@localhost:1521/ORCL",
+    nundb: "nundb://admin:pass@127.0.0.1:3014/mydb?token=dbtoken",
+  };
+
+  function syncDsnPlaceholder() {
+    if (!connEngineEl || !connDsnEl) return;
+    connDsnEl.placeholder = DSN_PLACEHOLDERS[connEngineEl.value] || DSN_PLACEHOLDERS.postgres;
+  }
+
+  function openConnectModal(presetEngine) {
+    if (typeof presetEngine === "string" && presetEngine && connEngineEl) {
+      connEngineEl.value = presetEngine;
+    }
+    syncDsnPlaceholder();
+    connError.hidden = true;
     connectBackdrop.classList.add("is-open");
     connectBackdrop.setAttribute("aria-hidden", "false");
+    requestAnimationFrame(() => connDsnEl && connDsnEl.focus());
   }
 
   function closeConnectModal() {
     connectBackdrop.classList.remove("is-open");
     connectBackdrop.setAttribute("aria-hidden", "true");
+  }
+
+  async function refreshSavedConnections() {
+    if (!savedWrap || !savedList) return;
+    try {
+      const res = await fetch("/api/connections");
+      if (!res.ok) return;
+      const items = await res.json();
+      if (!Array.isArray(items) || items.length === 0) {
+        savedWrap.hidden = true;
+        return;
+      }
+      savedList.innerHTML = "";
+      for (const item of items) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "saved-item";
+        btn.innerHTML = `<span>${item.name || item.id}</span><span class="saved-engine">${item.engine || "db"}</span>`;
+        btn.addEventListener("click", () => connectSavedProfile(item.id));
+        savedList.appendChild(btn);
+      }
+      savedWrap.hidden = false;
+    } catch (_) {
+      savedWrap.hidden = true;
+    }
+  }
+
+  async function connectSavedProfile(profileId) {
+    try {
+      const res = await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "connection failed");
+      isLiveDB = true;
+      activeDBKey = data.dbKey || "";
+      knownIds.clear();
+      displayCam.initialized = false;
+      window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
+      closeConnectModal();
+      forceRender = true;
+    } catch (err) {
+      openConnectModal();
+      connError.textContent = err.message;
+      connError.hidden = false;
+    }
+  }
+
+  async function handleDDLFile(file) {
+    if (!file || !window.RelateEngine) return;
+    const text = await file.text();
+    isLiveDB = false;
+    activeDBKey = "";
+    knownIds.clear();
+    displayCam.initialized = false;
+    window.RelateEngine.parseSQL(text, file.name);
+    forceRender = true;
   }
 
   async function disconnectDB() {
@@ -479,6 +565,7 @@
     displayCam.initialized = false;
     window.RelateDrawer.close();
     if (window.RelateEngine) window.RelateEngine.clear();
+    refreshSavedConnections();
     forceRender = true;
   }
 
@@ -527,6 +614,7 @@
       displayCam.initialized = false;
       window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
       closeConnectModal();
+      refreshSavedConnections();
       forceRender = true;
     } catch (err) {
       connError.textContent = err.message;
@@ -555,7 +643,7 @@
     const isCmd = q.startsWith(">");
     const term = (isCmd ? q.slice(1) : q).trim().toLowerCase();
     const cmds = [
-      { title: "Connect Live Database…", hint: "PG / MySQL / SQLite / MSSQL / Oracle", run: () => { closePalette(); openConnectModal(); } },
+      { title: "Connect Live Database…", hint: "PG / MySQL / SQLite / MSSQL / Oracle / NunDB", run: () => { closePalette(); openConnectModal(); } },
       { title: "Disconnect Database", hint: "close session", run: () => { closePalette(); disconnectDB(); } },
       { title: "Explore Demo SQLite Database", hint: "sample SaaS", run: () => { closePalette(); loadDemoDB(); } },
       { title: "Toggle Virtual *_id Relations", hint: "dashed", run: () => { closePalette(); window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } },
@@ -651,18 +739,18 @@
     window.RelateEngine.onWheel(e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
   }, { passive: false });
 
-  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    if (btnHeroDrop) btnHeroDrop.classList.add("is-dragover");
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null && btnHeroDrop) btnHeroDrop.classList.remove("is-dragover");
+  });
   window.addEventListener("drop", async (e) => {
     e.preventDefault();
+    if (btnHeroDrop) btnHeroDrop.classList.remove("is-dragover");
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (!file || !window.RelateEngine) return;
-    const text = await file.text();
-    isLiveDB = false;
-    activeDBKey = "";
-    knownIds.clear();
-    displayCam.initialized = false;
-    window.RelateEngine.parseSQL(text, file.name);
-    forceRender = true;
+    await handleDDLFile(file);
   });
 
   window.addEventListener("keydown", (e) => {
@@ -691,8 +779,22 @@
   paletteBackdrop.addEventListener("click", (e) => { if (e.target === paletteBackdrop) closePalette(); });
   connectBackdrop.addEventListener("click", (e) => { if (e.target === connectBackdrop) closeConnectModal(); });
   brandMark.addEventListener("click", () => openPalette(""));
-  btnConnect.addEventListener("click", openConnectModal);
-  btnHeroConnect.addEventListener("click", openConnectModal);
+  btnConnect.addEventListener("click", () => openConnectModal());
+  if (engineDock) {
+    engineDock.addEventListener("click", (e) => {
+      const tile = e.target.closest(".engine-tile");
+      if (tile) openConnectModal(tile.dataset.engine || "");
+    });
+  }
+  if (connEngineEl) connEngineEl.addEventListener("change", syncDsnPlaceholder);
+  if (btnHeroDrop && ddlFileInput) {
+    btnHeroDrop.addEventListener("click", () => ddlFileInput.click());
+    ddlFileInput.addEventListener("change", async () => {
+      const file = ddlFileInput.files && ddlFileInput.files[0];
+      await handleDDLFile(file);
+      ddlFileInput.value = "";
+    });
+  }
   btnConnectClose.addEventListener("click", closeConnectModal);
   btnDisconnect.addEventListener("click", disconnectDB);
   btnHeroDemo.addEventListener("click", loadDemoDB);
@@ -750,6 +852,8 @@
         new Promise((r) => setTimeout(r, 400)),
       ]);
     }
+    syncDsnPlaceholder();
+    refreshSavedConnections();
     forceRender = true;
     requestAnimationFrame(frameLoop);
   }

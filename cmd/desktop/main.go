@@ -148,51 +148,76 @@ func applyGeometricIcon(hwnd uintptr) {
 	}
 }
 
-// renderRelateIconPNG rasterizes the minimalist monochrome geometric Relate mark (circle + rounded wedge).
+// renderRelateIconPNG rasterizes the original Relate mark (two staggered entity slabs linked by a vector bridge).
 func renderRelateIconPNG(size int) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	bg := color.RGBA{0x14, 0x14, 0x14, 0xFF}
-	fg := color.RGBA{0xF2, 0xF2, 0xF2, 0xFF}
+	bg := color.RGBA{0x12, 0x12, 0x12, 0xFF}
+	fg := color.RGBA{0xF0, 0xF0, 0xF0, 0xFF}
+	amber := color.RGBA{0xD4, 0x9A, 0x6A, 0xFF}
+	slate := color.RGBA{0x6B, 0x9A, 0xC4, 0xFF}
 	s := float64(size) / 32.0
+
+	sdfRoundRect := func(px, py, cx, cy, hw, hh, r float64) float64 {
+		qx := math.Abs(px-cx) - (hw - r)
+		qy := math.Abs(py-cy) - (hh - r)
+		return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - r
+	}
+
+	distToSeg := func(px, py, ax, ay, bx, by float64) float64 {
+		vx, vy := bx-ax, by-ay
+		wx, wy := px-ax, py-ay
+		t := (wx*vx + wy*vy) / (vx*vx + vy*vy)
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+		return math.Hypot(px-(ax+t*vx), py-(ay+t*vy))
+	}
 
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
-			// 4x4 supersampling for crisp antialiased edges.
-			var covBg, covFg float64
+			var rSum, gSum, bSum, aSum float64
 			for sy := 0; sy < 4; sy++ {
 				for sx := 0; sx < 4; sx++ {
 					ux := (float64(x) + (float64(sx)+0.5)/4.0) / s
 					uy := (float64(y) + (float64(sy)+0.5)/4.0) / s
 
-					// Rounded square background (r=7)
-					qx := math.Abs(ux-16) - 9
-					qy := math.Abs(uy-16) - 9
-					dBg := math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - 7
-					if dBg <= 0 {
-						covBg += 1.0 / 16.0
+					if sdfRoundRect(ux, uy, 16, 16, 14.5, 14.5, 7.5) > 0 {
+						continue
+					}
+					c := bg
+					// Diagonal relational link
+					if distToSeg(ux, uy, 20.0, 11.2, 12.0, 20.8) <= 1.15 {
+						c = slate
+					}
+					// Top-left & bottom-right entity slabs
+					if sdfRoundRect(ux, uy, 13.25, 11.2, 6.75, 3.0, 3.0) <= 0 ||
+						sdfRoundRect(ux, uy, 18.75, 20.8, 6.75, 3.0, 3.0) <= 0 {
+						c = fg
+					}
+					// Amber PK & Slate FK nodes
+					if math.Hypot(ux-20.0, uy-11.2) <= 2.3 {
+						c = amber
+					} else if math.Hypot(ux-12.0, uy-20.8) <= 2.3 {
+						c = slate
 					}
 
-					// Upper-left circle (11.6, 11.6, r=5.1)
-					inCircle := math.Hypot(ux-11.6, uy-11.6) <= 5.1
-
-					// Lower-right rounded triangular wedge
-					// Triangle vertices: (24.4, 10.6), (24.4, 24.4), (10.6, 24.4) inset by corner rounding r=1.8
-					inWedge := ux <= 24.4 && uy <= 24.4 && (ux+uy) >= 31.8 &&
-						roundedCornerOK(ux, uy, 24.4-2.2, 24.4-2.2, 2.2) &&
-						math.Hypot(ux-11.6, uy-11.6) >= 7.1 // clean negative-space diagonal separation
-					if inCircle || inWedge {
-						covFg += 1.0 / 16.0
-					}
+					rSum += float64(c.R)
+					gSum += float64(c.G)
+					bSum += float64(c.B)
+					aSum += 255.0
 				}
 			}
-			if covBg <= 0 {
+			if aSum <= 0 {
 				continue
 			}
-			r := float64(bg.R)*(1-covFg) + float64(fg.R)*covFg
-			g := float64(bg.G)*(1-covFg) + float64(fg.G)*covFg
-			b := float64(bg.B)*(1-covFg) + float64(fg.B)*covFg
-			a := 255.0 * covBg
-			img.SetRGBA(x, y, color.RGBA{uint8(r), uint8(g), uint8(b), uint8(a)})
+			img.SetRGBA(x, y, color.RGBA{
+				uint8(rSum / 16.0),
+				uint8(gSum / 16.0),
+				uint8(bSum / 16.0),
+				uint8(aSum / 16.0),
+			})
 		}
 	}
 
@@ -200,11 +225,4 @@ func renderRelateIconPNG(size int) []byte {
 	_ = png.Encode(&buf, img)
 	_ = binary.LittleEndian
 	return buf.Bytes()
-}
-
-func roundedCornerOK(x, y, cx, cy, r float64) bool {
-	if x > cx && y > cy {
-		return math.Hypot(x-cx, y-cy) <= r
-	}
-	return true
 }

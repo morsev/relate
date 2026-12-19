@@ -66,6 +66,8 @@ func DetectEngine(engine, dsn string) string {
 			return "mssql"
 		case "oci", "ora":
 			return "oracle"
+		case "nun", "nun-db", "nundb":
+			return "nundb"
 		default:
 			return e
 		}
@@ -80,6 +82,8 @@ func DetectEngine(engine, dsn string) string {
 		return "mssql"
 	case strings.HasPrefix(low, "oracle://"):
 		return "oracle"
+	case strings.HasPrefix(low, "nundb://") || strings.HasPrefix(low, "nundb+http://") || strings.HasPrefix(low, "nundb+https://"):
+		return "nundb"
 	case strings.HasPrefix(low, "sqlite://") || strings.HasPrefix(low, "file:") || strings.HasSuffix(low, ".db") || strings.HasSuffix(low, ".sqlite") || low == ":memory:":
 		return "sqlite"
 	default:
@@ -102,6 +106,8 @@ func Open(ctx context.Context, engine, dsn string, opts ConnectOpts) (Introspect
 		drv = &mssqlDriver{}
 	case "oracle":
 		drv = &oracleDriver{}
+	case "nundb":
+		drv = &nundbDriver{}
 	default:
 		return nil, fmt.Errorf("unsupported database engine %q", engine)
 	}

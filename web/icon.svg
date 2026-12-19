@@ -1,5 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="7" fill="#141414" />
-  <circle cx="11.6" cy="11.6" r="5.1" fill="#F2F2F2" />
-  <path d="M 24.4 12.1 L 24.4 21.4 C 24.4 23.1 23.1 24.4 21.4 24.4 L 12.1 24.4 C 10.3 24.4 9.5 22.3 10.8 21.0 L 21.0 10.8 C 22.3 9.5 24.4 10.3 24.4 12.1 Z" fill="#F2F2F2" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#121212" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+  <!-- Connecting relational bezier bridge -->
+  <path d="M19.5 11.2 C23.5 11.2, 8.5 20.8, 12.5 20.8" stroke="#6B9AC4" stroke-width="2" stroke-linecap="round"/>
+  <!-- Upper-left entity slab -->
+  <rect x="6.5" y="8.2" width="13.5" height="6" rx="3" fill="#F0F0F0"/>
+  <!-- Lower-right entity slab -->
+  <rect x="12" y="17.8" width="13.5" height="6" rx="3" fill="#F0F0F0"/>
+  <!-- Primary key amber terminal -->
+  <circle cx="20" cy="11.2" r="2.2" fill="#D49A6A"/>
+  <!-- Foreign key slate terminal -->
+  <circle cx="12" cy="20.8" r="2.2" fill="#6B9AC4"/>
 </svg>
