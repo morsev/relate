@@ -128,19 +128,28 @@ func RenderSchemaToPNG(db schema.DatabaseSchema, opts Options) ([]byte, error) {
 		}
 		fy := graph.ColumnAnchorY(fr.Y, tableByID[rel.FromTable], rel.FromCol)
 		ty := graph.ColumnAnchorY(tr.Y, tableByID[rel.ToTable], rel.ToCol)
-		p0 := graph.Vec2{X: toX(fr.X + fr.W + 2), Y: toY(fy)}
-		p3 := graph.Vec2{X: toX(tr.X - 2), Y: toY(ty)}
-		if tr.X+tr.W/2 < fr.X+fr.W/2 {
-			p0.X = toX(fr.X - 2)
-			p3.X = toX(tr.X + tr.W + 2)
+		dx := (tr.X + tr.W/2) - (fr.X + fr.W/2)
+		var p0, p1, p2, p3 graph.Vec2
+		if math.Abs(dx) < graph.CardWidth*0.75 {
+			rightX := math.Max(fr.X+fr.W, tr.X+tr.W) + 2
+			arc := math.Max(44, math.Min(110, math.Abs(ty-fy)*0.32))
+			p0 = graph.Vec2{X: toX(fr.X + fr.W + 2), Y: toY(fy)}
+			p3 = graph.Vec2{X: toX(tr.X + tr.W + 2), Y: toY(ty)}
+			p1 = graph.Vec2{X: toX(rightX + arc), Y: toY(fy)}
+			p2 = graph.Vec2{X: toX(rightX + arc), Y: toY(ty)}
+		} else {
+			p0 = graph.Vec2{X: toX(fr.X + fr.W + 2), Y: toY(fy)}
+			p3 = graph.Vec2{X: toX(tr.X - 2), Y: toY(ty)}
+			dir := 1.0
+			if dx < 0 {
+				p0.X = toX(fr.X - 2)
+				p3.X = toX(tr.X + tr.W + 2)
+				dir = -1.0
+			}
+			off := math.Max(34*scale, math.Min(150*scale, math.Abs(p3.X-p0.X)*0.44))
+			p1 = graph.Vec2{X: p0.X + dir*off, Y: p0.Y}
+			p2 = graph.Vec2{X: p3.X - dir*off, Y: p3.Y}
 		}
-		off := math.Max(32*scale, math.Min(150*scale, math.Abs(p3.X-p0.X)*0.42))
-		dir := 1.0
-		if p3.X < p0.X {
-			dir = -1.0
-		}
-		p1 := graph.Vec2{X: p0.X + dir*off, Y: p0.Y}
-		p2 := graph.Vec2{X: p3.X - dir*off, Y: p3.Y}
 
 		prev := p0
 		for i := 1; i <= 40; i++ {

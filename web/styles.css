@@ -15,9 +15,10 @@
 }
 
 :root {
+  color-scheme: dark;
   --bg: #0A0A0A;
-  --surface: rgba(16, 16, 16, 0.88);
-  --surface-strong: rgba(20, 20, 20, 0.96);
+  --surface: rgba(16, 16, 16, 0.84);
+  --surface-strong: rgba(18, 18, 18, 0.94);
   --border: rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.05);
   --ink: #E2E2E2;
@@ -26,10 +27,36 @@
   --coral: #E06C75;
   --muted: #8A8A8A;
   --mono: 'JetBrains Mono', monospace;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+
+/* Sleek dark custom scrollbars (eliminates white native WebView2 scrollbars) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  transition: background 150ms ease;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(212, 154, 106, 0.38);
+}
 
 html, body, #canvas {
   margin: 0;
@@ -45,6 +72,16 @@ html, body, #canvas {
 }
 
 #canvas { display: block; }
+
+@keyframes pillEnter {
+  from { opacity: 0; transform: translateY(-8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes rowEnter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 .brand-mark {
   position: fixed;
@@ -66,13 +103,16 @@ html, body, #canvas {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
+  animation: pillEnter 340ms var(--spring) both;
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms var(--spring);
 }
 
 .brand-mark:hover {
   border-color: rgba(212, 154, 106, 0.45);
   background: rgba(22, 22, 22, 0.88);
+  transform: translateY(-1px);
 }
+.brand-mark:active { transform: scale(0.98); }
 
 .brand-sep { color: #525252; }
 .brand-db { color: var(--muted); font-weight: 400; }
@@ -84,16 +124,18 @@ html, body, #canvas {
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 4px 6px;
   border-radius: 10px;
   background: rgba(16, 16, 16, 0.72);
   border: 1px solid var(--border);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  animation: pillEnter 380ms var(--spring) both;
 }
 
 .pill-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -106,17 +148,19 @@ html, body, #canvas {
   font-family: var(--mono);
   font-size: 11px;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms var(--spring);
 }
 
 .pill-btn:hover {
   background: rgba(255, 255, 255, 0.07);
   border-color: var(--border);
 }
+.pill-btn:active { transform: scale(0.96); }
+.pill-btn:disabled { opacity: 0.35; cursor: default; transform: none; }
 
 .pill-btn.is-active {
-  background: rgba(107, 154, 196, 0.16);
-  border-color: rgba(107, 154, 196, 0.45);
+  background: rgba(107, 154, 196, 0.15);
+  border-color: rgba(107, 154, 196, 0.42);
   color: var(--slate);
 }
 
@@ -124,6 +168,14 @@ html, body, #canvas {
   background: rgba(212, 154, 106, 0.14);
   border-color: rgba(212, 154, 106, 0.4);
   color: var(--amber);
+}
+
+.pill-btn.is-danger {
+  color: var(--coral);
+}
+.pill-btn.is-danger:hover {
+  background: rgba(224, 108, 117, 0.14);
+  border-color: rgba(224, 108, 117, 0.35);
 }
 
 .divider {
@@ -149,6 +201,7 @@ html, body, #canvas {
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  animation: pillEnter 420ms var(--spring) both;
 }
 
 .status-pill {
@@ -162,13 +215,14 @@ html, body, #canvas {
 .status-pill.amber {
   background: rgba(212, 154, 106, 0.15);
   color: var(--amber);
+  cursor: pointer;
 }
 
 .join-banner {
   position: fixed;
   top: 58px;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(-10px) scale(0.96);
   z-index: 22;
   display: flex;
   align-items: center;
@@ -177,18 +231,27 @@ html, body, #canvas {
   border-radius: 10px;
   background: var(--surface-strong);
   border: 1px solid rgba(212, 154, 106, 0.45);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
   font-size: 11px;
   color: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 280ms var(--spring), opacity 220ms ease;
 }
 
-/* Right-hand 100% Visual Data & Lineage Drawer */
+.join-banner.is-open {
+  transform: translateX(-50%) translateY(0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Right-hand 100% Visual Data & Lineage Drawer (smooth spring slide-in/out) */
 .data-drawer {
   position: fixed;
   top: 60px;
   right: 16px;
   bottom: 16px;
-  width: 440px;
+  width: 460px;
   max-width: calc(100vw - 32px);
   z-index: 25;
   display: flex;
@@ -196,17 +259,28 @@ html, body, #canvas {
   border-radius: 12px;
   background: var(--surface-strong);
   border: 1px solid var(--border);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.62);
   overflow: hidden;
   user-select: text;
+  transform: translateX(36px) scale(0.98);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 340ms var(--spring), opacity 240ms ease;
+}
+
+.data-drawer.is-open {
+  transform: translateX(0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
+  padding: 11px 13px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -219,14 +293,33 @@ html, body, #canvas {
 .drawer-sub {
   font-size: 10px;
   color: var(--muted);
+  margin-top: 2px;
 }
 
 .drawer-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.drawer-tabs .pill-btn {
+  z-index: 1;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.tab-indicator {
+  position: absolute;
+  top: 6px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(107, 154, 196, 0.16);
+  border: 1px solid rgba(107, 154, 196, 0.42);
+  pointer-events: none;
+  transition: transform 280ms var(--spring), width 280ms var(--spring), opacity 180ms ease;
 }
 
 .drawer-toolbar {
@@ -247,11 +340,10 @@ html, body, #canvas {
   font-family: var(--mono);
   font-size: 11px;
   outline: none;
+  transition: border-color 160ms ease;
 }
 
-.input:focus {
-  border-color: rgba(212, 154, 106, 0.55);
-}
+.input:focus { border-color: rgba(212, 154, 106, 0.55); }
 
 .drawer-body {
   flex: 1;
@@ -268,40 +360,49 @@ html, body, #canvas {
 .data-table th {
   position: sticky;
   top: 0;
-  background: #141414;
+  background: #121212;
   color: var(--muted);
   text-align: left;
   font-weight: 500;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  z-index: 2;
+}
+
+.data-table tbody tr {
+  animation: rowEnter 240ms var(--spring) both;
+  transition: background 140ms ease;
 }
 
 .data-table td {
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--ink);
   white-space: nowrap;
-  max-width: 180px;
+  max-width: 170px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.data-table tr:hover td {
-  background: rgba(255, 255, 255, 0.03);
-}
+.data-table tr:hover td { background: rgba(255, 255, 255, 0.035); }
 
 .fk-link {
   color: var(--slate);
   cursor: pointer;
   text-decoration: underline dotted rgba(107, 154, 196, 0.5);
+  transition: color 140ms ease;
 }
+.fk-link:hover { color: var(--amber); }
 
-.fk-link:hover {
+.pk-badge {
   color: var(--amber);
+  cursor: pointer;
+  font-weight: 500;
+  transition: opacity 140ms ease;
 }
+.pk-badge:hover { opacity: 0.78; }
 
-.pk-badge { color: var(--amber); cursor: pointer; font-weight: 500; }
 .pii-cell { color: #666; letter-spacing: 0.1em; }
 
 .drawer-foot {
@@ -314,7 +415,6 @@ html, body, #canvas {
   color: var(--muted);
 }
 
-/* Lineage canvas */
 .lineage-canvas {
   width: 100%;
   height: 100%;
@@ -322,19 +422,28 @@ html, body, #canvas {
   display: block;
   border-radius: 8px;
   background: #0D0D0D;
+  animation: rowEnter 300ms var(--spring) both;
 }
 
-/* Modals (Command Palette & Connect) */
+/* Modals (Command Palette & Connect) — smooth spring entrance */
 .backdrop {
   position: fixed;
   inset: 0;
   z-index: 40;
   background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(5px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding-top: 12vh;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+.backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .modal {
@@ -346,6 +455,12 @@ html, body, #canvas {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
   overflow: hidden;
   user-select: text;
+  transform: translateY(-10px) scale(0.965);
+  transition: transform 280ms var(--spring);
+}
+
+.backdrop.is-open .modal {
+  transform: translateY(0) scale(1);
 }
 
 .palette-head {
@@ -380,11 +495,13 @@ html, body, #canvas {
   border-radius: 8px;
   font-size: 12px;
   cursor: pointer;
+  transition: background 130ms ease, transform 150ms var(--spring);
 }
 
 .palette-row:hover, .palette-row.is-selected {
   background: rgba(212, 154, 106, 0.14);
   color: var(--ink);
+  transform: translateX(2px);
 }
 
 .palette-hint {
@@ -419,11 +536,12 @@ html, body, #canvas {
   color: var(--muted);
 }
 
+/* Empty Hero — smooth spring pop-in/out */
 .empty-hero {
   position: fixed;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -48%) scale(0.95);
   z-index: 15;
   display: flex;
   flex-direction: column;
@@ -435,11 +553,20 @@ html, body, #canvas {
   border: 1px solid var(--border);
   backdrop-filter: blur(16px);
   text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 320ms var(--spring), opacity 240ms ease;
+}
+
+.empty-hero.is-visible {
+  transform: translate(-50%, -50%) scale(1);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .empty-hero h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 500;
   letter-spacing: -0.02em;
 }

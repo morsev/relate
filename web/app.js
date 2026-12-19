@@ -3,28 +3,18 @@
 
   const MONO = "'JetBrains Mono', monospace";
   const GRID_SPACING = 28;
-  const POP_IN_MS = 220;
+  const POP_IN_MS = 260;
 
   const canvas = document.getElementById("canvas");
   const ctx = canvas.getContext("2d", { alpha: false });
   const brandMark = document.getElementById("brand-mark");
   const activeDbEl = document.getElementById("active-db-name");
   const btnConnect = document.getElementById("btn-connect");
+  const btnDisconnect = document.getElementById("btn-disconnect");
   const btnVirtual = document.getElementById("btn-virtual");
   const btnHealth = document.getElementById("btn-health");
   const btnFit = document.getElementById("btn-fit");
-  const btnSidebar = document.getElementById("btn-sidebar");
-  const btnTopDisconnect = document.getElementById("btn-top-disconnect");
-  const btnVoice = document.getElementById("btn-voice");
   const zoomPill = document.getElementById("zoom-pill");
-  const explorerSidebar = document.getElementById("explorer-sidebar");
-  const expConnName = document.getElementById("exp-conn-name");
-  const expConnActions = document.getElementById("exp-conn-actions");
-  const expConnEngine = document.getElementById("exp-conn-engine");
-  const btnExpDisconnect = document.getElementById("btn-exp-disconnect");
-  const expSearch = document.getElementById("exp-search");
-  const expSearchBeam = document.getElementById("exp-search-beam");
-  const expList = document.getElementById("exp-list");
   const emptyHero = document.getElementById("empty-hero");
   const btnHeroDemo = document.getElementById("btn-hero-demo");
   const btnHeroConnect = document.getElementById("btn-hero-connect");
@@ -57,10 +47,13 @@
   let lastFrameTime = performance.now();
   let saveLayoutTimer = null;
 
-  // Motion engine (ZenDraw spring displayCam + pop-in)
+  // Motion engine (smooth spring camera, staggered pop-in, animated hover dimming & flow)
   const displayCam = { x: 60, y: 60, zoom: 0.9, initialized: false };
   const appearMap = new Map();
   const knownIds = new Set();
+  const nodeAlpha = new Map(); // id -> current smooth opacity
+  const nodeLift = new Map();  // id -> current smooth hover/select lift 0..1
+  const edgeAlpha = new Map(); // id -> current smooth opacity
 
   // Command palette state
   let paletteOpen = false;
@@ -84,20 +77,29 @@
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
   }
 
+  function evalCubic(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const uu = u * u;
+    const tt = t * t;
+    return {
+      x: uu * u * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + tt * t * p3.x,
+      y: uu * u * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + tt * t * p3.y,
+    };
+  }
+
   function stepMotion(state, now, dt) {
-    let cameraSettling = false;
+    let settling = false;
     if (!displayCam.initialized) {
       displayCam.x = state.camera.x;
       displayCam.y = state.camera.y;
       displayCam.zoom = state.camera.zoom;
       displayCam.initialized = true;
     } else if (state.isDragging) {
-      // 1:1 zero-lag lock while dragging/panning
       displayCam.x = state.camera.x;
       displayCam.y = state.camera.y;
       displayCam.zoom = state.camera.zoom;
     } else {
-      const a = 1 - Math.exp(-18 * dt);
+      const a = 1 - Math.exp(-16 * dt);
       displayCam.x += (state.camera.x - displayCam.x) * a;
       displayCam.y += (state.camera.y - displayCam.y) * a;
       displayCam.zoom += (state.camera.zoom - displayCam.zoom) * a;
@@ -106,7 +108,7 @@
         Math.abs(state.camera.y - displayCam.y) > 0.08 ||
         Math.abs(state.camera.zoom - displayCam.zoom) > 0.0003
       ) {
-        cameraSettling = true;
+        settling = true;
       } else {
         displayCam.x = state.camera.x;
         displayCam.y = state.camera.y;
@@ -114,19 +116,68 @@
       }
     }
 
-    let hasPopIns = false;
+    // Staggered pop-in for newly appearing tables
+    let stagger = 0;
     for (const tc of state.tables || []) {
       const id = tc.table.id;
       if (!knownIds.has(id)) {
         knownIds.add(id);
-        appearMap.set(id, now);
+        appearMap.set(id, now + stagger);
+        stagger = Math.min(220, stagger + 28);
       }
     }
     for (const [id, t0] of appearMap.entries()) {
-      if (now - t0 < POP_IN_MS) hasPopIns = true;
+      if (now - t0 < POP_IN_MS) settling = true;
       else appearMap.delete(id);
     }
-    return { cameraSettling, hasPopIns };
+
+    // Smooth hover/selection dimming & card lift interpolation
+    const focusHover = state.hoverId || state.selectedId || "";
+    const neighborSet = new Set();
+    if (focusHover) {
+      neighborSet.add(focusHover);
+      for (const rc of state.relations || []) {
+        if (rc.relation.fromTable === focusHover) neighborSet.add(rc.relation.toTable);
+        if (rc.relation.toTable === focusHover) neighborSet.add(rc.relation.fromTable);
+      }
+    }
+
+    const fadeA = 1 - Math.exp(-14 * dt);
+    for (const tc of state.tables || []) {
+      const id = tc.table.id;
+      const targetAlpha = focusHover && !neighborSet.has(id) && !tc.inJoinPath ? 0.24 : 1.0;
+      const targetLift = id === state.hoverId || id === state.selectedId ? 1.0 : 0.0;
+      const curA = nodeAlpha.has(id) ? nodeAlpha.get(id) : 1.0;
+      const curL = nodeLift.has(id) ? nodeLift.get(id) : 0.0;
+      const nextA = curA + (targetAlpha - curA) * fadeA;
+      const nextL = curL + (targetLift - curL) * fadeA;
+      if (Math.abs(nextA - targetAlpha) > 0.005 || Math.abs(nextL - targetLift) > 0.005) {
+        settling = true;
+        nodeAlpha.set(id, nextA);
+        nodeLift.set(id, nextL);
+      } else {
+        nodeAlpha.set(id, targetAlpha);
+        nodeLift.set(id, targetLift);
+      }
+    }
+
+    let hasActiveFlow = false;
+    for (const rc of state.relations || []) {
+      const rel = rc.relation;
+      const isConnected = !focusHover || rel.fromTable === focusHover || rel.toTable === focusHover;
+      if ((focusHover && isConnected) || rc.inJoinPath) hasActiveFlow = true;
+      const targetA = rc.inJoinPath ? 1.0 : isConnected ? 0.88 : 0.12;
+      const curA = edgeAlpha.has(rel.id) ? edgeAlpha.get(rel.id) : targetA;
+      const nextA = curA + (targetA - curA) * fadeA;
+      if (Math.abs(nextA - targetA) > 0.005) {
+        settling = true;
+        edgeAlpha.set(rel.id, nextA);
+      } else {
+        edgeAlpha.set(rel.id, targetA);
+      }
+    }
+
+    return { settling, hasActiveFlow };
   }
 
   function drawDotGrid(cam) {
@@ -142,6 +193,23 @@
     }
   }
 
+  function drawChevronArrow(tip, ctrl, color, zoom) {
+    const dx = tip.x - ctrl.x;
+    const dy = tip.y - ctrl.y;
+    if (Math.hypot(dx, dy) < 1e-3) return;
+    const ang = Math.atan2(dy, dx);
+    const len = 8.2 / Math.max(0.65, zoom);
+    const spread = Math.PI / 5.2;
+    ctx.strokeStyle = color;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(tip.x - len * Math.cos(ang - spread), tip.y - len * Math.sin(ang - spread));
+    ctx.lineTo(tip.x, tip.y);
+    ctx.lineTo(tip.x - len * Math.cos(ang + spread), tip.y - len * Math.sin(ang + spread));
+    ctx.stroke();
+  }
+
   function render(state, now) {
     const cam = displayCam;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -155,7 +223,7 @@
     for (const cl of state.clusters || []) {
       ctx.save();
       ctx.fillStyle = "rgba(255, 255, 255, 0.015)";
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.055)";
       ctx.lineWidth = 1 / cam.zoom;
       ctx.beginPath();
       ctx.roundRect(cl.x, cl.y, cl.w, cl.h, 14);
@@ -163,87 +231,100 @@
       ctx.stroke();
 
       ctx.font = `500 ${Math.max(12, 13 / Math.max(0.3, cam.zoom))}px ${MONO}`;
-      ctx.fillStyle = "#6E6E6E";
+      ctx.fillStyle = "#666666";
       ctx.fillText(`${cl.name} (${cl.count})`, cl.x + 16, cl.y + 24);
       ctx.restore();
     }
 
-    // Build hover neighbor set for smooth dimming
     const focusHover = state.hoverId || state.selectedId || "";
-    const neighborSet = new Set();
-    if (focusHover) {
-      neighborSet.add(focusHover);
-      for (const rc of state.relations || []) {
-        if (rc.relation.fromTable === focusHover) neighborSet.add(rc.relation.toTable);
-        if (rc.relation.toTable === focusHover) neighborSet.add(rc.relation.fromTable);
-      }
-    }
 
-    // 2. Column-anchored Cubic Bezier FK curves
+    // 2. Column-anchored Cubic Bezier FK curves + crisp chevron arrows + animated flow bead
     for (const rc of state.relations || []) {
       const rel = rc.relation;
       const isConnected = !focusHover || rel.fromTable === focusHover || rel.toTable === focusHover;
+      const isActive = (Boolean(focusHover) && isConnected) || rc.inJoinPath;
+      const alpha = edgeAlpha.has(rel.id) ? edgeAlpha.get(rel.id) : 0.85;
+      const col = rc.inJoinPath ? "#D49A6A" : rel.virtual ? "#8A8A8A" : "#6B9AC4";
+
       ctx.save();
-      ctx.globalAlpha = rc.inJoinPath ? 1 : isConnected ? 0.85 : 0.14;
-      ctx.strokeStyle = rc.inJoinPath ? "#D49A6A" : rel.virtual ? "#8A8A8A" : "#6B9AC4";
-      ctx.lineWidth = (rc.inJoinPath ? 2.4 : isConnected ? 1.5 : 1.0) / Math.max(0.5, cam.zoom);
-      if (rel.virtual) {
-        ctx.setLineDash([5, 4]);
-      }
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = (rc.inJoinPath ? 2.2 : isActive ? 1.65 : 1.15) / Math.max(0.55, cam.zoom);
+      if (rel.virtual) ctx.setLineDash([5, 4]);
       ctx.beginPath();
       ctx.moveTo(rc.from.x, rc.from.y);
       ctx.bezierCurveTo(rc.control.x, rc.control.y, rc.control2.x, rc.control2.y, rc.to.x, rc.to.y);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Endpoint dot at target PK
-      ctx.fillStyle = ctx.strokeStyle;
+      // Origin anchor dot on FK side + crisp directional chevron at PK target
+      ctx.fillStyle = "#0A0A0A";
       ctx.beginPath();
-      ctx.arc(rc.to.x, rc.to.y, 3, 0, Math.PI * 2);
+      ctx.arc(rc.from.x, rc.from.y, 2.8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+
+      drawChevronArrow(rc.to, rc.control2, col, cam.zoom);
+
+      // Smooth flowing directional bead along active connections (FK -> PK)
+      if (isActive && alpha > 0.35) {
+        const phase = (now / 1400) % 1;
+        const pt = evalCubic(rc.from, rc.control, rc.control2, rc.to, phase);
+        ctx.fillStyle = rc.inJoinPath ? "#F2D2B4" : "#A6CCE8";
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 2.6 / Math.max(0.65, cam.zoom), 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    // 3. Table Cards (with LOD + easeOutBack pop-in)
+    // 3. Table Cards (LOD + staggered easeOutBack pop-in + smooth lift & dim)
     const lod = state.lod || "full";
     for (const tc of state.tables || []) {
       const t = tc.table;
       const r = tc.rect;
       const isSel = t.id === state.selectedId;
       const isHov = t.id === state.hoverId;
-      const dimmed = focusHover && !neighborSet.has(t.id) && !tc.inJoinPath;
+      const alpha = nodeAlpha.has(t.id) ? nodeAlpha.get(t.id) : 1.0;
+      const lift = nodeLift.has(t.id) ? nodeLift.get(t.id) : 0.0;
 
       ctx.save();
+      let popScale = 1.0;
+      let popAlpha = 1.0;
       const t0 = appearMap.get(t.id);
       if (t0 !== undefined) {
-        const p = Math.min(1, (now - t0) / POP_IN_MS);
-        const sc = 0.92 + 0.08 * easeOutBack(p);
-        const cx = r.x + r.w / 2;
-        const cy = r.y + r.h / 2;
-        ctx.translate(cx, cy);
-        ctx.scale(sc, sc);
-        ctx.translate(-cx, -cy);
-        ctx.globalAlpha = p;
+        const p = Math.max(0, Math.min(1, (now - t0) / POP_IN_MS));
+        popScale = 0.93 + 0.07 * easeOutBack(p);
+        popAlpha = p;
       }
-      if (dimmed) ctx.globalAlpha *= 0.28;
+
+      const finalScale = popScale * (1.0 + lift * 0.012);
+      const cx = r.x + r.w / 2;
+      const cy = r.y + r.h / 2;
+      if (Math.abs(finalScale - 1.0) > 0.0005) {
+        ctx.translate(cx, cy);
+        ctx.scale(finalScale, finalScale);
+        ctx.translate(-cx, -cy);
+      }
+      ctx.globalAlpha = alpha * popAlpha;
 
       let borderCol = "rgba(255, 255, 255, 0.10)";
       if (tc.diffStatus === "added") borderCol = "#6B9AC4";
       else if (tc.diffStatus === "modified") borderCol = "#D49A6A";
       else if (tc.diffStatus === "removed") borderCol = "#E06C75";
       else if (isSel || tc.inJoinPath) borderCol = "#D49A6A";
-      else if (isHov) borderCol = "rgba(212, 154, 106, 0.55)";
+      else if (isHov) borderCol = "rgba(212, 154, 106, 0.58)";
 
       ctx.fillStyle = "#121212";
       ctx.strokeStyle = borderCol;
-      ctx.lineWidth = (isSel || tc.inJoinPath ? 2 : 1.2) / Math.max(0.5, cam.zoom);
+      ctx.lineWidth = (isSel || tc.inJoinPath ? 1.9 : 1.15 + lift * 0.45) / Math.max(0.55, cam.zoom);
       ctx.beginPath();
       ctx.roundRect(r.x, r.y, r.w, r.h, 10);
       ctx.fill();
       ctx.stroke();
 
       // Header band
-      ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+      ctx.fillStyle = isSel ? "rgba(212, 154, 106, 0.06)" : "rgba(255, 255, 255, 0.03)";
       ctx.beginPath();
       ctx.roundRect(r.x, r.y, r.w, 38, [10, 10, 0, 0]);
       ctx.fill();
@@ -253,7 +334,6 @@
       ctx.fillStyle = isSel ? "#D49A6A" : "#E2E2E2";
       ctx.fillText(t.name, r.x + 12, r.y + 23, r.w - 64);
 
-      // Row estimate + Health dot
       if (t.rowEstimate > 0) {
         ctx.font = `400 10px ${MONO}`;
         ctx.fillStyle = "#6E6E6E";
@@ -264,11 +344,10 @@
       if (tc.healthCount > 0) {
         ctx.fillStyle = tc.healthSev === "warning" ? "#D49A6A" : "#6B9AC4";
         ctx.beginPath();
-        ctx.arc(r.x + r.w - 11, r.y + 19, 3.5, 0, Math.PI * 2);
+        ctx.arc(r.x + r.w - 11, r.y + 19, 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Columns (respecting LOD)
       if (lod !== "cluster") {
         const cols = lod === "compact"
           ? (t.columns || []).filter((c) => c.isPk || c.isFk)
@@ -315,11 +394,8 @@
 
   function syncChrome(state) {
     const hasDB = state.totalTables > 0;
-    emptyHero.hidden = hasDB;
-    btnTopDisconnect.hidden = !hasDB;
-    expConnActions.hidden = !hasDB;
-    expConnName.textContent = hasDB ? (state.databaseName || "schema") : "Disconnected";
-    expConnEngine.textContent = hasDB ? (state.engineName || "ddl") : "";
+    emptyHero.classList.toggle("is-visible", !hasDB);
+    btnDisconnect.hidden = !hasDB;
     activeDbEl.textContent = state.databaseName ? `${state.engineName}:${state.databaseName}` : "no database";
     stCounts.textContent = `${state.totalTables} tables · ${state.totalRelations} relations`;
     stLod.textContent = `LOD: ${state.lod}`;
@@ -337,153 +413,10 @@
       stFocus.hidden = true;
     }
 
-    if (state.joinPath && state.joinPath.tables && state.joinPath.tables.length > 1) {
-      joinBanner.hidden = false;
+    const showJoin = Boolean(state.joinPath && state.joinPath.tables && state.joinPath.tables.length > 1);
+    joinBanner.classList.toggle("is-open", showJoin);
+    if (showJoin) {
       joinBannerText.textContent = "Join Path: " + state.joinPath.tables.map((t) => t.split(".").pop()).join(" → ");
-    } else {
-      joinBanner.hidden = true;
-    }
-
-    renderExplorer(state);
-  }
-
-  let savedConnsCache = [];
-  async function refreshSavedConnections() {
-    try {
-      const res = await fetch("/api/connections");
-      if (res.ok) savedConnsCache = await res.json();
-    } catch (_) {}
-    if (lastState) renderExplorer(lastState);
-  }
-
-  function renderExplorer(state) {
-    if (!expList) return;
-    const filter = (expSearch.value || "").trim().toLowerCase();
-    expSearchBeam.classList.toggle("is-active", filter.length > 0);
-    expList.innerHTML = "";
-
-    if (!state || state.totalTables === 0) {
-      const hdr = document.createElement("div");
-      hdr.className = "exp-schema-label";
-      hdr.textContent = "Quick Start";
-      expList.appendChild(hdr);
-
-      const demoRow = document.createElement("div");
-      demoRow.className = "exp-row";
-      demoRow.innerHTML = `<span>Demo SaaS (SQLite)</span><span class="exp-row-meta" style="color:var(--amber)">7 tbls</span>`;
-      demoRow.addEventListener("click", () => loadDemoDB());
-      expList.appendChild(demoRow);
-
-      const connRow = document.createElement("div");
-      connRow.className = "exp-row";
-      connRow.innerHTML = `<span>+ Connect Live DB…</span><span class="exp-row-meta">5 engines</span>`;
-      connRow.addEventListener("click", () => { connectBackdrop.hidden = false; });
-      expList.appendChild(connRow);
-
-      if (savedConnsCache.length > 0) {
-        const sh = document.createElement("div");
-        sh.className = "exp-schema-label";
-        sh.textContent = "Saved Connections (DPAPI)";
-        expList.appendChild(sh);
-        for (const p of savedConnsCache) {
-          const r = document.createElement("div");
-          r.className = "exp-row";
-          r.innerHTML = `<span>${p.name}</span><span class="exp-row-meta">${p.engine}</span>`;
-          r.addEventListener("click", () => connectSavedProfile(p.id));
-          expList.appendChild(r);
-        }
-      }
-      return;
-    }
-
-    const tables = window.RelateEngine ? JSON.parse(window.RelateEngine.searchTables() || "[]") : [];
-    const healthByTbl = new Map();
-    for (const h of state.health || []) {
-      const prev = healthByTbl.get(h.tableId);
-      if (!prev || h.severity === "warning") healthByTbl.set(h.tableId, h.severity);
-    }
-
-    const bySchema = new Map();
-    for (const t of tables) {
-      const hay = `${t.id} ${(t.columns || []).join(" ")}`.toLowerCase();
-      if (filter && !hay.includes(filter)) continue;
-      const sc = t.schema || "public";
-      if (!bySchema.has(sc)) bySchema.set(sc, []);
-      bySchema.get(sc).push(t);
-    }
-
-    for (const [sc, list] of bySchema.entries()) {
-      const lbl = document.createElement("div");
-      lbl.className = "exp-schema-label";
-      lbl.textContent = `${sc} (${list.length})`;
-      expList.appendChild(lbl);
-
-      for (const t of list) {
-        const row = document.createElement("div");
-        row.className = "exp-row" + (t.id === state.selectedId ? " is-selected" : "");
-        const sev = healthByTbl.get(t.id);
-        const dot = sev ? `<span class="exp-dot" style="background:${sev === "warning" ? "#D49A6A" : "#6B9AC4"}"></span>` : "";
-        row.innerHTML = `<span>${t.name}</span><span class="exp-row-meta">${dot}${(t.columns || []).length}c</span>`;
-        row.addEventListener("click", () => {
-          window.RelateEngine.focusOnTable(t.id);
-          forceRender = true;
-          const raw = window.RelateEngine.getRenderState(true);
-          if (raw) {
-            lastState = JSON.parse(raw);
-            syncChrome(lastState);
-            const tc = (lastState.tables || []).find((x) => x.table.id === t.id);
-            if (tc) {
-              const rels = (lastState.relations || []).map((r) => r.relation);
-              window.RelateDrawer.openTable(tc.table, rels, lastState.health, isLiveDB);
-            }
-          }
-        });
-        expList.appendChild(row);
-      }
-    }
-  }
-
-  async function disconnectDB() {
-    if (window.RelateMotionUI) {
-      window.RelateMotionUI.triggerWave("horizontal", 0.1, 0.5);
-      window.RelateMotionUI.setWorking(false, "Disconnected");
-    }
-    try {
-      await fetch("/api/disconnect", { method: "POST" });
-    } catch (_) {}
-    isLiveDB = false;
-    activeDBKey = "";
-    knownIds.clear();
-    displayCam.initialized = false;
-    window.RelateDrawer.close();
-    if (window.RelateEngine) {
-      window.RelateEngine.clear();
-    }
-    forceRender = true;
-    await refreshSavedConnections();
-  }
-
-  async function connectSavedProfile(profileId) {
-    if (window.RelateMotionUI) window.RelateMotionUI.setWorking(true, "Connecting…");
-    try {
-      const res = await fetch("/api/connect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "connection failed");
-      isLiveDB = true;
-      activeDBKey = data.dbKey || "";
-      knownIds.clear();
-      displayCam.initialized = false;
-      window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
-      if (window.RelateMotionUI) window.RelateMotionUI.triggerWave("vertical", 0.5, 0.85);
-      forceRender = true;
-    } catch (err) {
-      console.error(err);
-    } finally {
-      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
     }
   }
 
@@ -502,7 +435,7 @@
       }
       if (lastState) {
         const anim = stepMotion(lastState, now, dt);
-        if (dirty || anim.cameraSettling || anim.hasPopIns) {
+        if (dirty || anim.settling || anim.hasActiveFlow) {
           render(lastState, now);
         }
       }
@@ -523,29 +456,48 @@
     }, 500);
   }
 
+  function openConnectModal() {
+    connectBackdrop.classList.add("is-open");
+    connectBackdrop.setAttribute("aria-hidden", "false");
+  }
+
+  function closeConnectModal() {
+    connectBackdrop.classList.remove("is-open");
+    connectBackdrop.setAttribute("aria-hidden", "true");
+  }
+
+  async function disconnectDB() {
+    try {
+      await fetch("/api/disconnect", { method: "POST" });
+    } catch (_) {}
+    isLiveDB = false;
+    activeDBKey = "";
+    knownIds.clear();
+    nodeAlpha.clear();
+    nodeLift.clear();
+    edgeAlpha.clear();
+    displayCam.initialized = false;
+    window.RelateDrawer.close();
+    if (window.RelateEngine) window.RelateEngine.clear();
+    forceRender = true;
+  }
+
   async function loadDemoDB() {
     connError.hidden = true;
-    if (window.RelateMotionUI) window.RelateMotionUI.setWorking(true, "Loading demo…");
-    try {
-      const res = await fetch("/api/demo", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "demo failed");
-      isLiveDB = true;
-      activeDBKey = data.dbKey || "sqlite:demo-saas.db";
-      knownIds.clear();
-      displayCam.initialized = false;
-      window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
-      connectBackdrop.hidden = true;
-      if (window.RelateMotionUI) window.RelateMotionUI.triggerWave("vertical", 0.5, 0.55);
-      forceRender = true;
-    } finally {
-      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
-    }
+    const res = await fetch("/api/demo", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "demo failed");
+    isLiveDB = true;
+    activeDBKey = data.dbKey || "sqlite:demo-saas.db";
+    knownIds.clear();
+    displayCam.initialized = false;
+    window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
+    closeConnectModal();
+    forceRender = true;
   }
 
   async function connectLiveDB() {
     connError.hidden = true;
-    if (window.RelateMotionUI) window.RelateMotionUI.setWorking(true, "Introspecting…");
     const engine = document.getElementById("conn-engine").value;
     const dsn = document.getElementById("conn-dsn").value.trim();
     const saveName = document.getElementById("conn-name").value.trim();
@@ -574,22 +526,19 @@
       knownIds.clear();
       displayCam.initialized = false;
       window.RelateEngine.loadSchema(JSON.stringify(data.schema), JSON.stringify(data.layout || {}));
-      connectBackdrop.hidden = true;
-      if (window.RelateMotionUI) window.RelateMotionUI.triggerWave("vertical", 0.5, 0.6);
+      closeConnectModal();
       forceRender = true;
-      refreshSavedConnections();
     } catch (err) {
       connError.textContent = err.message;
       connError.hidden = false;
-    } finally {
-      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
     }
   }
 
   // Command Palette
   function openPalette(prefix = "") {
     paletteOpen = true;
-    paletteBackdrop.hidden = false;
+    paletteBackdrop.classList.add("is-open");
+    paletteBackdrop.setAttribute("aria-hidden", "false");
     paletteInput.value = prefix;
     paletteIdx = 0;
     renderPalette();
@@ -598,17 +547,17 @@
 
   function closePalette() {
     paletteOpen = false;
-    paletteBackdrop.hidden = true;
+    paletteBackdrop.classList.remove("is-open");
+    paletteBackdrop.setAttribute("aria-hidden", "true");
   }
 
   function buildPaletteItems(q) {
     const isCmd = q.startsWith(">");
     const term = (isCmd ? q.slice(1) : q).trim().toLowerCase();
     const cmds = [
-      { title: "Connect Live Database…", hint: "PG / MySQL / SQLite / MSSQL / Oracle", run: () => { closePalette(); connectBackdrop.hidden = false; } },
+      { title: "Connect Live Database…", hint: "PG / MySQL / SQLite / MSSQL / Oracle", run: () => { closePalette(); openConnectModal(); } },
       { title: "Disconnect Database", hint: "close session", run: () => { closePalette(); disconnectDB(); } },
       { title: "Explore Demo SQLite Database", hint: "sample SaaS", run: () => { closePalette(); loadDemoDB(); } },
-      { title: "Toggle Voice Ring & Position", hint: "audio", run: () => { closePalette(); if (window.RelateMotionUI) window.RelateMotionUI.toggleVoiceSheet(); } },
       { title: "Toggle Virtual *_id Relations", hint: "dashed", run: () => { closePalette(); window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } },
       { title: "Catalog Health X-Ray", hint: "metadata", run: () => { closePalette(); window.RelateDrawer.openHealth(lastState ? lastState.health : []); } },
       { title: "Fit Schema to View", hint: "0", run: () => { closePalette(); window.RelateEngine.fitToView(); forceRender = true; } },
@@ -623,9 +572,7 @@
       );
     }
 
-    if (isCmd) {
-      return cmds.filter((c) => !term || c.title.toLowerCase().includes(term));
-    }
+    if (isCmd) return cmds.filter((c) => !term || c.title.toLowerCase().includes(term));
 
     const tables = window.RelateEngine ? JSON.parse(window.RelateEngine.searchTables() || "[]") : [];
     const items = [];
@@ -704,7 +651,6 @@
     window.RelateEngine.onWheel(e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY);
   }, { passive: false });
 
-  // Drag & Drop .sql DDL files right onto the canvas (100% WASM offline parser!)
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", async (e) => {
     e.preventDefault();
@@ -733,45 +679,29 @@
     }
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
     if (e.code === "Space") { spaceDown = true; canvas.style.cursor = "grab"; }
-    else if (e.key === "[") { explorerSidebar.classList.toggle("is-collapsed"); btnSidebar.classList.toggle("is-active", !explorerSidebar.classList.contains("is-collapsed")); }
     else if (key === "0" && window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; }
-    else if (e.key === "Escape") { window.RelateDrawer.close(); connectBackdrop.hidden = true; }
+    else if (e.key === "Escape") { window.RelateDrawer.close(); closeConnectModal(); }
   });
 
   window.addEventListener("keyup", (e) => {
-    if (e.code === "Space") { spaceDown = false; }
+    if (e.code === "Space") spaceDown = false;
   });
 
   paletteInput.addEventListener("input", () => { paletteIdx = 0; renderPalette(); });
   paletteBackdrop.addEventListener("click", (e) => { if (e.target === paletteBackdrop) closePalette(); });
-  brandMark.addEventListener("click", () => openPalette(">"));
-  btnConnect.addEventListener("click", () => { connectBackdrop.hidden = false; });
-  btnHeroConnect.addEventListener("click", () => { connectBackdrop.hidden = false; });
-  btnConnectClose.addEventListener("click", () => { connectBackdrop.hidden = true; });
-  btnHeroDemo.addEventListener("click", () => loadDemoDB());
-  btnModalDemo.addEventListener("click", () => loadDemoDB());
-  btnModalGo.addEventListener("click", () => connectLiveDB());
+  connectBackdrop.addEventListener("click", (e) => { if (e.target === connectBackdrop) closeConnectModal(); });
+  brandMark.addEventListener("click", () => openPalette(""));
+  btnConnect.addEventListener("click", openConnectModal);
+  btnHeroConnect.addEventListener("click", openConnectModal);
+  btnConnectClose.addEventListener("click", closeConnectModal);
+  btnDisconnect.addEventListener("click", disconnectDB);
+  btnHeroDemo.addEventListener("click", loadDemoDB);
+  btnModalDemo.addEventListener("click", loadDemoDB);
+  btnModalGo.addEventListener("click", connectLiveDB);
   btnFit.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; } });
   zoomPill.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; } });
   btnVirtual.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } });
   btnHealth.addEventListener("click", () => window.RelateDrawer.openHealth(lastState ? lastState.health : []));
-  btnSidebar.addEventListener("click", () => {
-    explorerSidebar.classList.toggle("is-collapsed");
-    btnSidebar.classList.toggle("is-active", !explorerSidebar.classList.contains("is-collapsed"));
-  });
-  btnExpDisconnect.addEventListener("click", () => disconnectDB());
-  btnTopDisconnect.addEventListener("click", () => disconnectDB());
-  btnVoice.addEventListener("click", () => { if (window.RelateMotionUI) window.RelateMotionUI.toggleVoiceSheet(); });
-  expSearch.addEventListener("input", () => { if (lastState) renderExplorer(lastState); });
-
-  const gooFit = document.getElementById("goo-fit");
-  const gooVirt = document.getElementById("goo-virt");
-  const gooHealth = document.getElementById("goo-health");
-  const gooVoice = document.getElementById("goo-voice");
-  if (gooFit) gooFit.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.fitToView(); forceRender = true; } });
-  if (gooVirt) gooVirt.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.setShowVirtual(!(lastState && lastState.showVirtual)); forceRender = true; } });
-  if (gooHealth) gooHealth.addEventListener("click", () => window.RelateDrawer.openHealth(lastState ? lastState.health : []));
-  if (gooVoice) gooVoice.addEventListener("click", () => { if (window.RelateMotionUI) window.RelateMotionUI.toggleVoiceSheet(); });
   stFocus.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.setFocusNeighborhood("", 0); forceRender = true; } });
   btnClearJoin.addEventListener("click", () => { if (window.RelateEngine) { window.RelateEngine.clearJoinPath(); forceRender = true; } });
   btnCopyJoin.addEventListener("click", () => {
@@ -814,8 +744,6 @@
       await new Promise((r) => requestAnimationFrame(r));
     }
     window.RelateEngine.setViewport(window.innerWidth, window.innerHeight);
-    if (window.RelateMotionUI) window.RelateMotionUI.init();
-    refreshSavedConnections();
     if (document.fonts && document.fonts.load) {
       await Promise.race([
         document.fonts.load('400 13px "JetBrains Mono"'),

@@ -604,10 +604,34 @@ func buildCurve(rel schema.Relation, fr Rect, ft schema.Table, tr Rect, tt schem
 
 	fromCenter := fr.X + fr.W/2
 	toCenter := tr.X + tr.W/2
+	dx := toCenter - fromCenter
+
+	// Same-column vertical relation: route cleanly along the outer right gutter (C-curve)
+	// so the connector never slices behind or across table cards.
+	if math.Abs(dx) < CardWidth*0.75 {
+		rightX := math.Max(fr.X+fr.W, tr.X+tr.W) + 2
+		p0 := Vec2{X: fr.X + fr.W + 2, Y: fy}
+		p3 := Vec2{X: tr.X + tr.W + 2, Y: ty}
+		arc := math.Abs(ty-fy) * 0.32
+		if arc < 44 {
+			arc = 44
+		}
+		if arc > 110 {
+			arc = 110
+		}
+		return RelationCurve{
+			Relation:   rel,
+			From:       p0,
+			To:         p3,
+			Control:    Vec2{X: rightX + arc, Y: fy},
+			Control2:   Vec2{X: rightX + arc, Y: ty},
+			InJoinPath: inJP,
+		}
+	}
 
 	var p0, p3 Vec2
 	var dirFrom, dirTo float64
-	if toCenter >= fromCenter {
+	if dx > 0 {
 		p0 = Vec2{X: fr.X + fr.W + 2, Y: fy}
 		p3 = Vec2{X: tr.X - 2, Y: ty}
 		dirFrom = 1
@@ -620,9 +644,9 @@ func buildCurve(rel schema.Relation, fr Rect, ft schema.Table, tr Rect, tt schem
 	}
 
 	span := math.Abs(p3.X - p0.X)
-	off := span * 0.42
-	if off < 32 {
-		off = 32
+	off := span * 0.44
+	if off < 34 {
+		off = 34
 	}
 	if off > 150 {
 		off = 150

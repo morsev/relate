@@ -15,6 +15,8 @@
   const btnNext = document.getElementById("btn-next-page");
   const btnClose = document.getElementById("btn-drawer-close");
   const btnFocus = document.getElementById("btn-focus-hops");
+  const tabsWrap = document.getElementById("drawer-tabs");
+  const tabIndicator = document.getElementById("drawer-tab-indicator");
   const tabBtns = Array.from(document.querySelectorAll("[data-dtab]"));
 
   let activeTable = null;
@@ -40,11 +42,21 @@
     return allRelations.find((r) => r.fromTable === tableId && r.fromCol === colName) || null;
   }
 
+  function moveTabIndicator(tab) {
+    const activeBtn = tabBtns.find((b) => b.dataset.dtab === tab);
+    if (!activeBtn || !tabIndicator || !tabsWrap) return;
+    const left = activeBtn.offsetLeft;
+    const width = activeBtn.offsetWidth;
+    tabIndicator.style.transform = `translateX(${left - 10}px)`;
+    tabIndicator.style.width = `${width}px`;
+  }
+
   function setTab(tab) {
     activeTab = tab;
     for (const b of tabBtns) {
       b.classList.toggle("is-active", b.dataset.dtab === tab);
     }
+    requestAnimationFrame(() => moveTabIndicator(tab));
     toolbarEl.hidden = tab !== "rows" || !isLiveDB;
     footEl.hidden = tab !== "rows" || !isLiveDB;
     if (tab === "rows") loadRows();
@@ -111,8 +123,9 @@
     tbl.appendChild(thead);
 
     const tbody = document.createElement("tbody");
-    for (const r of rows) {
+    rows.forEach((r, rowIdx) => {
       const tr = document.createElement("tr");
+      tr.style.animationDelay = `${Math.min(rowIdx, 12) * 18}ms`;
       for (const c of cols) {
         const td = document.createElement("td");
         const val = r[c];
@@ -126,7 +139,9 @@
           span.className = "fk-link";
           span.textContent = String(val);
           span.title = `Follow FK -> ${fk.toTable}.${fk.toCol}`;
-          span.addEventListener("click", () => followFK(fk.toTable, fk.toCol, val));
+          span.addEventListener("click", () => {
+            if (onFollowCallback) onFollowCallback(fk.toTable, fk.toCol, val);
+          });
           td.appendChild(span);
         } else if (c === pkCol && val !== null && val !== undefined) {
           const span = document.createElement("span");
@@ -142,25 +157,16 @@
         tr.appendChild(td);
       }
       tbody.appendChild(tr);
-    }
+    });
     tbl.appendChild(tbody);
     bodyEl.innerHTML = "";
     bodyEl.appendChild(tbl);
   }
 
-  async function followFK(targetTableId, targetCol, val) {
-    if (onFollowCallback) {
-      onFollowCallback(targetTableId, targetCol, val);
-    }
-  }
-
   async function openLineageForRow(tableId, pkCol, pkVal) {
-    if (window.RelateMotionUI) {
-      window.RelateMotionUI.setWorking(true, "Tracing lineage…");
-      window.RelateMotionUI.triggerWave("center", 0.78, 0.42);
-    }
     activeTab = "lineage";
     for (const b of tabBtns) b.classList.toggle("is-active", b.dataset.dtab === "lineage");
+    requestAnimationFrame(() => moveTabIndicator("lineage"));
     toolbarEl.hidden = true;
     footEl.hidden = true;
     bodyEl.innerHTML = `<div style="padding:12px;color:var(--muted)">Tracing record lineage for ${escapeHTML(tableId)}#${escapeHTML(String(pkVal))}…</div>`;
@@ -176,8 +182,6 @@
       renderLineage();
     } catch (err) {
       bodyEl.innerHTML = `<div style="padding:12px;color:var(--coral)">${escapeHTML(err.message)}</div>`;
-    } finally {
-      if (window.RelateMotionUI) window.RelateMotionUI.setWorking(false, "Ready");
     }
   }
 
@@ -209,7 +213,7 @@
       const cols = [parents, roots, children].filter((g) => g.length > 0);
 
       const pos = new Map();
-      const boxW = Math.min(130, (w - 36) / Math.max(1, cols.length) - 18);
+      const boxW = Math.min(134, (w - 36) / Math.max(1, cols.length) - 18);
       const boxH = 54;
       cols.forEach((group, ci) => {
         const x = 18 + ci * ((w - 36 - boxW) / Math.max(1, cols.length - 1));
@@ -221,7 +225,6 @@
         }
       });
 
-      // Draw edges
       for (const e of lastLineage.edges || []) {
         const a = pos.get(e.fromId);
         const b = pos.get(e.toId);
@@ -239,7 +242,6 @@
         ctx.stroke();
       }
 
-      // Draw record cards
       for (const [, p] of pos) {
         const isRoot = p.node.id === lastLineage.rootId;
         ctx.fillStyle = isRoot ? "rgba(212, 154, 106, 0.14)" : "rgba(255, 255, 255, 0.04)";
@@ -274,20 +276,30 @@
       return;
     }
     bodyEl.innerHTML = "";
-    for (const h of items) {
+    items.forEach((h, i) => {
       const row = document.createElement("div");
-      row.style.cssText = "padding:8px 10px;border-radius:8px;margin-bottom:6px;background:rgba(255,255,255,0.03);border:1px solid var(--border-subtle);font-size:11px;display:flex;justify-content:space-between;gap:8px";
+      row.style.cssText = `padding:8px 10px;border-radius:8px;margin-bottom:6px;background:rgba(255,255,255,0.03);border:1px solid var(--border-subtle);font-size:11px;display:flex;justify-content:space-between;gap:8px;animation:rowEnter 240ms var(--spring) ${i * 22}ms both`;
       const badgeCol = h.severity === "warning" ? "var(--amber)" : "var(--slate)";
       row.innerHTML = `<span>${escapeHTML(h.message)}</span><span style="color:${badgeCol};text-transform:uppercase;font-size:10px">${escapeHTML(h.kind)}</span>`;
       bodyEl.appendChild(row);
-    }
+    });
   }
 
   function escapeHTML(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  btnClose.addEventListener("click", () => { drawer.hidden = true; });
+  function showDrawer() {
+    drawer.classList.add("is-open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
+
+  function hideDrawer() {
+    drawer.classList.remove("is-open");
+    drawer.setAttribute("aria-hidden", "true");
+  }
+
+  btnClose.addEventListener("click", hideDrawer);
   btnPII.addEventListener("click", () => {
     maskPII = !maskPII;
     btnPII.classList.toggle("is-active", maskPII);
@@ -335,7 +347,11 @@
       lastLineage = null;
 
       titleEl.textContent = table.id;
-      subEl.textContent = `~${table.rowEstimate || 0} rows · ${(table.columns || []).length} columns` + (isLiveDB ? " · READ ONLY" : " · DDL");
+      const parts = [];
+      if (table.rowEstimate > 0) parts.push(`~${table.rowEstimate} rows`);
+      parts.push(`${(table.columns || []).length} columns`);
+      parts.push(isLiveDB ? "READ ONLY" : "DDL");
+      subEl.textContent = parts.join(" · ");
 
       filterColEl.innerHTML = "";
       for (const c of table.columns || []) {
@@ -351,7 +367,7 @@
         filterValEl.value = "";
       }
 
-      drawer.hidden = false;
+      showDrawer();
       setTab("rows");
     },
 
@@ -360,12 +376,10 @@
       allHealth = health || [];
       titleEl.textContent = "Catalog Health X-Ray";
       subEl.textContent = `${allHealth.length} finding(s) from metadata`;
-      drawer.hidden = false;
+      showDrawer();
       setTab("health");
     },
 
-    close() {
-      drawer.hidden = true;
-    },
+    close: hideDrawer,
   };
 })();
